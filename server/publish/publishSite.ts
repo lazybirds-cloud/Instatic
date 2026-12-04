@@ -288,6 +288,13 @@ async function publishSiteDocumentLocked(
           })
           const html = await applyPublishedHtmlPipeline(rendered, db)
           await writeArtefact(slotDir, urlPath, html)
+          // Directory-index twin: the site's internal links carry the trailing
+          // slash (`/blog/`) while the artefact resolves the bare slug — and
+          // the Garage's s3_web does not normalize the trailing slash. Without
+          // the twin, the slash links 404. Root already bakes to index.html.
+          if (urlPath !== '/') {
+            await writeArtefact(slotDir, `${urlPath}/`, html)
+          }
           // The render's own bundle covers template-composed hashes the raw
           // page bundle above cannot (the merged page's userStyles).
           collectCssFiles(rendered.cssBundle)
