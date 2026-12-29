@@ -47,6 +47,7 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import {
   mkdir,
   readFile,
+  readdir,
   readlink,
   rename,
   rm,
@@ -95,22 +96,19 @@ function getCurrentPointerPath(uploadsDir: string): string {
 /**
  * URL path → relative disk path inside a slot directory.
  *
- * Mapping rules (per spec):
- *   - empty path or trailing slash → `index.html` (or `<dir>/index.html`)
- *   - all other paths              → `<path>.html`
+ * A page has ONE artefact whatever form its URL takes: `/foo` and `/foo/`
+ * are the same route to the public router, so both map to `foo.html`. The
+ * only `index.html` in a slot is the site root.
  *
  * Examples:
  *   /          → index.html
- *   /foo/      → foo/index.html
+ *   /foo       → foo.html
+ *   /foo/      → foo.html
  *   /foo/bar   → foo/bar.html
  */
 function urlToDiskRelPath(urlPath: string): string {
-  // Remove leading slash for relative path construction
-  const stripped = urlPath.startsWith('/') ? urlPath.slice(1) : urlPath
-  if (stripped === '' || stripped.endsWith('/')) {
-    return stripped + 'index.html'
-  }
-  return stripped + '.html'
+  const stripped = urlPath.replace(/^\/+|\/+$/g, '')
+  return stripped === '' ? 'index.html' : `${stripped}.html`
 }
 
 /**
@@ -478,6 +476,32 @@ export async function removeArtefactsInPlace(
     // force: true makes this a no-op if the file doesn't exist
     await rm(filePath, { force: true })
   }
+}
+
+/**
+ * Remove every baked HTML page from BOTH slots, leaving CSS and runtime
+ * assets in place. Every route then renders live until the next publish
+ * rebuilds the slot. For changes that can alter any baked page at once and
+ * must not wait for a publish (a table's access rule: its rows may be listed
+ * on any page). The inactive slot is cleared too: it is not served, but it
+ * is the previous generation and would otherwise keep the old pages on disk.
+ */
+export async function removeAllHtmlArtefactsInPlace(uploadsDir: string): Promise<void> {
+  const walk = async (dir: string): Promise<void> => {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch (err) {
+      if (isNodeError(err) && err.code === 'ENOENT') return // nothing published yet
+      throw err
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else if (entry.name.endsWith('.html')) await rm(full, { force: true })
+    }
+  }
+  for (const slot of ['a', 'b'] as const) await walk(getSlotDir(uploadsDir, slot))
 }
 
 // ---------------------------------------------------------------------------

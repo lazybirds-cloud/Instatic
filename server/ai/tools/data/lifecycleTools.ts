@@ -27,7 +27,7 @@ import {
   softDeleteDataRowMany,
   updateDataRowStatus,
 } from '../../../repositories/data'
-import { publishDataRow, removeDataRowArtefact } from '../../../publish/publishRow'
+import { publishDataRow, retractDataRowArtefacts, retractDataRowArtefactsMany } from '../../../publish/publishRow'
 import { bumpPublishVersionSerialized } from '../../../publish/publishState'
 import { emitContentEntryDeleted, emitContentEntryUpdated } from '../../../publish/contentEvents'
 import { canEditDataRow, canPublishDataRow } from '../../../auth/dataAccess'
@@ -124,7 +124,7 @@ function setRowsStatusTool(runtime?: DataToolsRuntime): AiTool {
         try {
           const row = args.status === 'published'
             ? (await publishDataRow(ctx.db, rowId, ctx.userId, runtime?.uploadsDir)).row
-            : await retractRow(ctx, runtime, rowId, args.status)
+            : await retractRow(ctx, runtime, allowed.row, args.status)
           if (!row) {
             failed.push({ rowId, error: `Row ${rowId} not found.` })
             continue
@@ -159,17 +159,19 @@ function setRowsStatusTool(runtime?: DataToolsRuntime): AiTool {
 async function retractRow(
   ctx: ToolContext,
   runtime: DataToolsRuntime | undefined,
-  rowId: string,
+  current: DataRow,
   status: 'draft' | 'unpublished',
 ): Promise<DataRow | null> {
-  const row = await updateDataRowStatus(ctx.db, ctx.branch, rowId, status, ctx.userId)
+  const row = await updateDataRowStatus(ctx.db, ctx.branch, current.id, status, ctx.userId)
   if (!row) return null
-  // Only main is served. `removeDataRowArtefact` resolves the route by row id
-  // with no branch filter, so retracting a branch row whose slug matches
-  // main's would unlink main's live page (same guard as the HTTP delete).
+  // Only main is served. The retraction resolves the route by row id with no
+  // branch filter, so retracting a branch row whose slug matches main's would
+  // unlink main's live page (same guard as the HTTP status handler).
   if (runtime?.uploadsDir && isMainScope(ctx.branch)) {
-    await removeDataRowArtefact(ctx.db, runtime.uploadsDir, rowId, row.slug).catch((err) => {
-      console.error('[ai:data] failed to remove artefact for retracted row', rowId, err)
+    await retractDataRowArtefacts(ctx.db, runtime.uploadsDir, row, {
+      wasPublished: current.status === 'published',
+    }).catch((err) => {
+      console.error('[ai:data] failed to remove artefact for retracted row', row.id, err)
     })
   }
   return row
@@ -222,12 +224,16 @@ function deleteRowsTool(runtime?: DataToolsRuntime): AiTool {
       // taken from inside a write transaction. Both are main-only — a branch
       // row never had an artefact or a cached route (same guards as the HTTP
       // delete handler).
+      if (runtime?.uploadsDir && isMainScope(ctx.branch)) {
+        await retractDataRowArtefactsMany(
+          ctx.db,
+          runtime.uploadsDir,
+          deletable.map((row) => ({ ...row, wasPublished: row.status === 'published' })),
+        ).catch((err) => {
+          console.error('[ai:data] failed to remove artefacts for deleted rows', err)
+        })
+      }
       for (const row of deletable) {
-        if (runtime?.uploadsDir && isMainScope(ctx.branch)) {
-          await removeDataRowArtefact(ctx.db, runtime.uploadsDir, row.id, row.slug).catch((err) => {
-            console.error('[ai:data] failed to remove artefact for deleted row', row.id, err)
-          })
-        }
         await emitContentEntryDeleted(ctx.db, ctx.branch, row.id, { kind: 'user', userId: ctx.userId })
         await recordRowAudit(ctx, runtime, 'data.row.delete', row)
       }

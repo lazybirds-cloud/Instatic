@@ -2,7 +2,179 @@
 
 All notable changes to Instatic will be documented here.
 
-This project is pre-1.0. Breaking changes may appear in minor or patch releases until a stable release line exists.
+From 1.0.0 on, Instatic follows semantic versioning: an upgrade within a major version keeps your content and settings, and plugins built on the stable SDK, working. Releases before 1.0.0 could include breaking changes in any version.
+
+## 1.0.0 - 2026-12-18
+
+Instatic 1.0 is the first stable release. From here on, an upgrade within a major version keeps your content and settings, and plugins built on the stable SDK, working. This release also makes the plugin SDK an installable package, adds password reset and invitations for admin users, and stores form uploads privately. It also fixes seven security advisories; if you give custom roles to people you do not fully trust, upgrade and read the Security section below.
+
+### Features
+
+- **Stable plugin SDK.** Plugins are now built against the `@instatic-cms/plugin-sdk` package. Every part of it is marked Stable or Experimental, and Stable parts only gain additions until the next major version. See the [plugin guide](https://github.com/CoreBunch/Instatic/blob/main/docs/features/plugin-system.md).
+- **Plugin compatibility check.** A plugin can state the oldest Instatic release it runs on. Installing it on an older site is refused with a message that says which version is needed.
+- **Password reset for admin users.** The sign-in page offers **Forgot password?** once outgoing email is set up. Without email, a server command resets the password for an owner who is locked out.
+- **Invite admin users.** Invite someone by email or by link from Admin users and pick their role. They choose their own password, and a pending invitation can be reissued or revoked.
+- **Private form uploads.** Files that visitors attach to a form are stored privately with the submission and downloaded from the Data workspace, instead of landing in the public Media Library. Owners get a notice and an email when upload storage is nearly full or full.
+- **Publish dates.** Publishing an entry again keeps its original date, so fixing a typo no longer moves a post to the top of a listing. You can also set the date yourself in the Content settings panel.
+- **Loops over repeater fields.** A loop over the current entry's repeater field exposes each item's sub-fields, and a nested loop can iterate a list inside an item.
+- **Account overview.** Profile and security settings share one page. Change your email or password in place without switching tabs.
+- **Version in Settings.** Settings shows which Instatic version the site runs.
+- **Images for ARM servers.** The Docker image is published for both x86-64 and ARM64, so it runs natively on ARM hosts such as Raspberry Pi, Ampere and Apple silicon.
+- **Plugin commands in the Site dock.** A plugin can put a command on the Site dock and open its own full-screen tool from there. Full-page plugin apps also get the whole page, without a repeated title above them.
+- **Member sign-in emails from plugins.** With permission, a plugin can request a sign-in email for a member, for example after a purchase.
+- **Fragments with optional classes.** A fragment can carry extra shared classes, such as the size variants of a button, and importing it reuses classes the site already has.
+- **A cleaner dashboard.** A new site opens on an even grid of tiles, and the setup guide walks through styling, the home page, email, inviting your team and plugins, with one step marked as next. Customize mode can reset the layout and bring a dismissed guide back.
+- **Clearer branch merges.** The merge confirmation lists what will change, says when the live site changes and how long Undo stays available, and warns when deleting the branch makes the merge permanent.
+
+### Bug fixes
+
+- Site stylesheets that use CSS cascade layers were overridden by Instatic's baseline styles. The baseline now sits in its own layers, so layered styles apply as written.
+- Replacing a file in Media gave it a new address and broke every image that used it. The address now stays the same.
+- Restoring a page from Version history could bring back an empty page. Restored versions now include their content.
+- Images inside narrow columns were published at full viewport width. They are sized for the space they occupy again, and the editor canvas loads a suitably small file too.
+- Copy, cut and paste did nothing inside a Visual Component. They now work there and between documents.
+- Typing on the canvas into text styled as uppercase saved the text in capitals. It is stored as you typed it.
+- Framework utility classes assigned to an element did not show on the canvas.
+- Deleting or cutting on the canvas could remove a locked layer.
+- A URL with a trailing slash, such as `/about/`, could miss the published page.
+- Links, overlapping bold and italic, tables and dividers in an entry body were published differently from what the editor showed. Text alignment buttons that never saved were removed.
+- Shift+Enter line breaks in Markdown content were lost on save.
+- A large upload that the server refused could leave the browser waiting without an answer on HTTP/3 connections.
+- A password with a leading or trailing space could be saved in a form that sign-in did not accept.
+- Saving a plugin's settings could erase a saved credential that the dialog had not shown.
+- Custom attributes typed in the Attributes view were dropped from SVGs, lists, videos, form messages and entry template outlets.
+- A styled or custom-tag content outlet in a site-wide template lost its wrapper on published pages.
+- Text containing `$1` or similar, for example a label reading "Save $10", was published garbled.
+- Lazily loaded sections lost image alt text and sizes.
+- A content entry could keep two different addresses after its slug was edited.
+- Imported sites: nested CSS rules are kept, Google Fonts linked from a page are installed, the space next to bold or linked text is kept, `defer` on scripts is preserved, and a root `llms.txt` is published. Other external stylesheets are listed in the import report.
+- The colour token menu left out some colours, and the URL field rejected relative links.
+- A context menu closed when you pressed an item that opens a submenu.
+- The row inspector in Data could freeze with a row open.
+- Saving several AI model defaults saved only the last one.
+- The AI agent could lose track of earlier tool results and call working tools broken. It also accepted settings that a tool or element does not have; those are now refused with a message.
+- A stuck editor tool could block every later request from an external MCP client until the tab was reloaded.
+- A branch preview kept running an old script after the script was edited.
+- Edits made by a plugin in the editor could be missed by Undo and by other people editing the same page.
+- Plugins that use less common React features failed to load in the editor.
+- Dashboard tiles could stay in their loading state forever when their data failed to load or the account had no access to it. A failed tile now says so and offers Retry, and tiles an account cannot read are left off.
+- A dashboard layout change could be lost when you left the page right after making it.
+- The schedule dialog left a wide empty strip beside its calendar. The calendar now fills the dialog, and the time controls move below it on narrow screens.
+- Inserting HTML through the AI tools silently dropped scripts and head-only tags such as `<link>`. The result now names what was left out.
+
+### Security
+
+- Building a site's scripts could read server files outside the site, and a saved dependency lock could install packages from outside the npm registry ([GHSA-36qw-rg7h-8v3c](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-36qw-rg7h-8v3c), [GHSA-g9v2-2f4m-mxmm](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-g9v2-2f4m-mxmm)). Any signed-in account that could open the site could do this. Builds now read only the site and its installed packages, and changing the lock needs the **Manage runtime dependencies** permission. Reported by [@davisgamedev](https://github.com/davisgamedev) and [@boy00720](https://github.com/boy00720).
+- A custom role could reach tables it was never given ([GHSA-5546-chcf-56r7](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-5546-chcf-56r7), [GHSA-c5j2-9528-mf94](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-c5j2-9528-mf94), [GHSA-fg49-hh4g-5vqw](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-fg49-hh4g-5vqw), [GHSA-mr5w-5h7g-88pr](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-mr5w-5h7g-88pr), [GHSA-m3wh-x2h7-24wq](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-m3wh-x2h7-24wq)). A role allowed to create, move, import or export entries, or to use the AI and MCP content tools, could read or write entries and table definitions in a table family it had no access to. All of these now apply the same table access as the Data workspace. Owner and Admin accounts were not affected. Reported by [@wsparks-vc](https://github.com/wsparks-vc), Liam Giannini ([@Liam-G](https://github.com/Liam-G)), [@adityasunny06help-coder](https://github.com/adityasunny06help-coder) and [@sivaprasathl57-ctrl](https://github.com/sivaprasathl57-ctrl).
+
+### Other changes
+
+- **Check custom roles when you upgrade.** Opening a table now includes reading its entries. A role with table read, such as Client, sees form submissions, uploaded files and draft entries of the tables it can open, and exports them if it can export. A role limited to its own entries still reads only its own.
+- A custom role that imports, exports, creates or moves entries now also needs read access to that table family, and a role that can open only custom tables can no longer import a full-site bundle.
+- Old published snapshots that no page version uses are removed on publish, which keeps the database from growing with every publish.
+- Browsers cache a plugin's own scripts and styles instead of re-checking them on every page view.
+- A new command resets stored co-editing documents after the database was edited directly while the site was stopped.
+- The deployment docs include an upgrade guide for every install type.
+- `bun run dev` takes the next free ports when the default ones are busy, instead of stopping whatever holds them.
+- Alerts and segmented controls look consistent across the admin.
+- The dashboard's Today / 7d / 30d / All switch, which changed nothing, has been removed, and **New page** is now **Open site editor**, which is what it opened.
+
+**Deployment guides** · [Docker](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/docker-image.md) · [VPS](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/vps.md) · [Railway](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/railway.md) · [Render](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/render.md) · [Backup and restore](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/backup-restore.md)
+
+## 0.0.24 - 2026-11-24
+
+Instatic adds a CLI for external agents, signed plugin updates, and a branch review that shows exactly which styles and content changed. If you use Instatic Desktop or a standalone server, this release also restores plugins that failed to start on 0.0.23.
+
+### Features
+
+- **CLI for external agents.** In AI → CLI, give an agent an expiring service account and choose which CMS operations it can use. An agent can edit pages on a branch and check its work at a chosen viewport while you review its activity or revoke access.
+- **Signed plugin updates.** When a publisher offers a signed update, you can review and install it from Plugins. Instatic verifies the package against the installed publisher’s key, shows any new permissions, and preserves your settings.
+- **Plugins in the Site dock.** Plugins can open beside the live canvas and let you drop a fragment exactly where you want it. The insertion works with the editor’s usual Undo.
+- **Branch review.** Compare individual CSS properties, responsive styles, and content fields side by side before merging. Page previews outline changes without covering the content, and review comments stay available when an edit leaves the merge plan.
+- **Member app sign-in.** Members can open an approval email in a different browser or on another device, match the code shown in the app, and approve access on a page you design.
+- **Form settings.** Select a form to see where submissions go and what visitors see afterward. Open **Edit form settings** to change the destination, write a multiline response, or configure the fields a CMS or member form needs.
+- **Email controls.** Find built-in and plugin templates by name or source, then switch sending off for just one template. This also cancels its queued messages and records them in Activity.
+- **Account directories.** Search admin users and site members and browse 50 matching accounts at a time, with the visible range and total shown below the list.
+
+### Bug fixes
+
+- Server-backed plugins failed to start in the 0.0.23 standalone downloads used by Instatic Desktop. They now start correctly, and a successful startup clears the previous activation error.
+- Fixed a branch-switching bug that could overwrite the current branch’s styles, breakpoints, or settings when you saved site settings.
+- A branch can now replace a deleted page with another page at the same slug. After a successful merge, the editor returns to `main` and offers Undo if you kept the source branch.
+- Opening a second Site or Content tab could divert an MCP tool call to the wrong branch. Calls now stay with the first connected workspace tab until it closes or disconnects.
+- Imported sites now retain CSS images and other linked assets when the importer extracts color or font tokens from the stylesheet.
+- Saving Markdown links preserves URLs containing spaces, unmatched parentheses, or backslashes.
+- Permanently deleting a file from Media Trash now asks for confirmation and names the file before deleting the original and its generated sizes.
+- The plugin development watcher no longer rebuilds repeatedly after its own build writes files, including on Windows.
+
+### Other changes
+
+- Email, AI, and Account share a consistent tab layout. You can inspect a delivery beside the activity list, see sign-in outcomes on a phone, and sign out an active device with its action still in view.
+- MCP connection approvals keep the permission count and decision buttons visible while you scroll. Member details also give the device, connected app, and activity rows a larger click target.
+- The dashboard’s inactive **Publish all** button has been removed. Publish from the Site editor.
+- GitHub Releases now include these upgrade notes alongside contributor credits and the full comparison when available.
+
+**Deployment guides** · [Docker](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/docker-image.md) · [VPS](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/vps.md) · [Railway](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/railway.md) · [Render](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/render.md) · [Backup and restore](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/backup-restore.md)
+
+## 0.0.23 - 2026-11-22
+
+Instatic adds site member accounts, transactional email, and reusable site fragments. This release also addresses five security advisories affecting self-hosted installations. Operators with third-party plugins or trusted reverse proxies should review the Security section before upgrading.
+
+### Features
+
+- **Member sites.** Visitors can create accounts, sign in, reset passwords, and manage their profiles on pages you design in the editor. Choose the published pages in Member settings, then restrict pages, collections, or individual elements to signed-in members or people with particular tags.
+- **User directory.** Find administrators and site members in one searchable directory. Invite members by email or link, grant time-limited tags, inspect devices and activity, suspend accounts, or sign someone out everywhere.
+- **Connected apps.** Members can sign in to an app registered by the site owner, see which access it requests, and disconnect it later. Apps can bind a sign-in to a device and request access to a plugin’s member features with explicit approval.
+- **Email workspace.** Connect a mail provider, choose a sender, edit and preview site or plugin email templates, and follow each message in Activity. The delivery queue retries temporary failures and shows which messages are waiting or need attention.
+- **Reusable fragments and themes.** Move a section, page, or Visual Component to another site with its styles, media, and table dependencies. Editor plugins can preview an insertion against the destination’s styles or apply a theme in one undoable step.
+- **Canvas style inspector.** Adjust gradients, corner radii, and other styles directly on the canvas, and save reusable colors to Framework.
+- **Search and social settings.** Page settings now cover search titles, descriptions, canonical URLs, social cards, icons, and structured data, including values brought in by HTML import.
+- **Conditional visibility.** Show an element when a URL query parameter, entry field, or loop item field matches a condition, for example a confirmation message after checkout.
+- **Mobile workspaces.** Tap the current workspace to switch from a bottom sheet. On portrait phones, the explorer docks below the canvas, inspectors can stay closed while you edit, and branch actions fit beside the branch name.
+- **PostgreSQL transfers.** Instatic Desktop and other managers can push, pull, snapshot, and restore PostgreSQL sites, including transfers to and from SQLite. Repeat pushes reuse verified file hashes after a restart.
+- **Plugins for member sites.** Plugins can create or link a member without sending an invitation, manage access tags, and show each visitor their own records. A member’s data export can also include records held by plugins and identifies any contribution that could not be retrieved.
+- **Plugin integrations.** Operators can review which external script and frame origins a plugin requests. Plugins can handle redirects themselves and, with permission, use the caller’s IP address for per-visitor rate limits.
+- **Plugin development.** Plugin records support unique keys and version-checked updates so duplicate deliveries or simultaneous edits are easier to handle.
+- Editor plugins can use the same segmented controls, tag pills, and keyboard hints as the admin.
+
+### Bug fixes
+
+- Published lists now reflect entries as they are published, unpublished, or deleted, including changes made by plugins. Dynamic sections and “Load more” lists inside layouts now resolve in the context of the page being viewed.
+- Published Visual Components retain responsive variants, dimensions, and alt text when an image is overridden. Media-library background images using automatic sizing now render at their original size.
+- Published pages can recover missing runtime packages after a temporary-folder cleanup or container replacement. Browsers also pick up changed form and list scripts after a server upgrade or restart.
+- The editing canvas now loads plugin stylesheets, applies submit-button styles to form controls, and leaves intentionally empty text elements empty. Published stylesheets retain classes emitted by modules.
+- Matching selectors appear as soon as an element is inserted, long selectors stay inside the Styles panel, and data-binding buttons leave switches and number controls clickable. Resetting zoom to 100% keeps the current canvas area in view.
+- Side-by-side branch previews now align at the top, and opening your account in two tabs no longer shows your own cursor as a collaborator. Opening a large collaborative site also does less repeated work during its first sync.
+- The dashboard shows the configured domain and actual publishing status. Publish lineup opens the right entry, shows its public path, and flags overdue scheduled items.
+- Site Import picks up standalone stylesheets, preserves page-specific CSS, and identifies plugin ZIPs so you can install them through Plugins. Imported pages also keep SVG sprite icons, form and link attributes, and the timing of scripts that run in the document head.
+- Re-importing a site now surfaces route and code-file conflicts and reuses matching media. Images in WordPress exports resolve when the archive has an extra enclosing folder.
+- Older site bundles that lack a published version import new entries as drafts. Importing over an existing entry respects its live state and cancels a pending schedule.
+- Plugin loop sources appear in the editor with sample items and retain their natural order until you choose a sort direction. Publishing warns when a missing plugin leaves a list empty.
+- PostgreSQL plugin records now filter and sort by their stored values, including numeric fields. The upgrade repairs existing records where possible and logs any remaining text records that need to be saved again.
+- Re-syncing a plugin pack restores a deleted pack page as a draft.
+- Imported fragments on fresh sites now get the missing type and spacing scales their design uses.
+- Editing a post preserves raw HTML and image URLs, and bold, italic, or struck-through text keeps its formatting beside whitespace.
+- Plugin dashboard widgets receive their settings and permissions in the dashboard, Customize view, and Block Library.
+- A stalled plugin request now times out without stopping other calls in the worker.
+- AI conversations can resume after an interrupted tool call on strict OpenAI-compatible gateways, including DeepSeek.
+- Fixed the packaging job that prevented the 0.0.22 release from providing standalone server downloads.
+
+### Security
+
+- **Plugin secrets, 0.0.1–0.0.22.** An enabled plugin listening for settings changes could receive another plugin’s secret values. If an untrusted plugin could have been listening when settings were saved, disable it, upgrade, rotate the affected credentials at their issuer, and update them in Instatic. [Settings disclosure](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-r7cv-2823-gw6j)
+- **Plugin hooks, 0.0.1–0.0.22.** A plugin with hook access could read or change entries outside its granted tables and receive unpublished preview HTML, including branch previews from 0.0.20 onward. Review drafts saved while an untrusted plugin with hook access was enabled. [Hook permissions](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-v75q-4pjv-gwx6)
+- **Plugin content access, 0.0.1–0.0.22.** A plugin could receive fields from tables it could write but could not read, or move an entry between tables it could write. Review unexpected entry changes and table assignments if an untrusted plugin held these grants. [Content API permissions](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-895v-q9qc-x2mf)
+- **Plugin packs, 0.0.1–0.0.22.** Applying a pack could overwrite page or Visual Component drafts outside the plugin’s namespace. Review revisions around untrusted pack installs, upgrades, and re-syncs, including published content if the site was published afterward. [Pack ownership](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-p8jj-gqx8-f9vw)
+- **Trusted reverse proxies, 0.0.2–0.0.22.** On affected proxy configurations, requests could be attributed to the wrong client, weakening per-IP limits and audit records. Upgrade and use trusted edge logs when reviewing past IP attribution. [Proxy attribution](https://github.com/CoreBunch/Instatic/security/advisories/GHSA-9jj9-j8wh-jqc4)
+
+### Other changes
+
+- **Plugin compatibility.** The plugin entry-move API has been removed. Plugins that need returned entry fields must have read access to that table, and plugins that listen for their own settings changes must read the new values through their settings API.
+- Native OAuth clients can use an available port for a registered loopback IP callback. Reusing an unexpired authorization code now revokes the connection.
+- Admin lists share a consistent empty state, and creation actions in the Site and Code explorers use a plus icon. Notifications move above open dialogs so their footer buttons stay accessible.
+- Running the development server in one checkout no longer reloads the admin when a different worktree changes.
+
+**Deployment guides** · [Docker](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/docker-image.md) · [VPS](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/vps.md) · [Railway](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/railway.md) · [Render](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/render.md) · [Backup and restore](https://github.com/CoreBunch/Instatic/blob/main/docs/deployment/backup-restore.md)
 
 ## Unreleased (LazyBirds fork)
 

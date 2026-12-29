@@ -8,7 +8,7 @@ For the broader auth flow (sessions, MFA, step-up), see [docs/features/auth-and-
 
 ## TL;DR
 
-- Defined as a `const` array in `src/core/capabilities.ts` (`@core/capabilities`); `CoreCapability` is derived via `typeof CORE_CAPABILITIES[number]`. **40 capabilities.**
+- Defined as a `const` array in `src/core/capabilities.ts` (`@core/capabilities`); `CoreCapability` is derived via `typeof CORE_CAPABILITIES[number]`. **43 capabilities.**
 - Handlers gate on capability, not on role: `requireCapability(req, db, 'site.read')`.
 - The **Owner AND Admin** roles get their capability lists force-resynced from `SYSTEM_ROLES` on every server boot. Hand-edits to either built-in role through the admin UI are restored at next boot — they are code-level decisions, not runtime ones.
 - Adding a capability: append the literal to `CORE_CAPABILITIES` in `src/core/capabilities.ts` (one place — server imports it), add it to the relevant `SYSTEM_ROLES` entries, wire `requireCapability(...)` at the gate point, and add picker meta + groups for the role-edit dialog. The two architecture tests (`capability-picker-coverage.test.ts`, `cms-handlers-capability-gated.test.ts`) catch missing pieces.
@@ -16,14 +16,14 @@ For the broader auth flow (sessions, MFA, step-up), see [docs/features/auth-and-
 
 ---
 
-## The 40 core capabilities
+## The 43 core capabilities
 
 ### Read
 
 | Capability         | Grants                                                              | Roles            |
 |--------------------|---------------------------------------------------------------------|------------------|
 | `dashboard.read`   | Open the Dashboard workspace and read its capability-filtered widgets                                        | Owner, Admin, Client |
-| `site.read`        | Open the Site workspace; view pages, VCs, classes. Also gates `/runtime/preview` (preview HTML rendering of the posted draft). | Owner, Admin, Client |
+| `site.read`        | Open the Site workspace; view pages, VCs, classes. Also gates `/runtime/preview` and `/runtime/validate` (building the posted draft, against the saved dependency lock unless the caller also holds `runtime.dependencies`). | Owner, Admin, Client |
 
 ### Site editing (three-way split)
 
@@ -60,7 +60,7 @@ presence is not a doc write, so viewers are visible peers.
 
 | Capability                | Grants                                                              | Roles         |
 |---------------------------|---------------------------------------------------------------------|---------------|
-| `content.create`          | Create new draft postType rows                                      | Owner, Admin  |
+| `content.create`          | Create new draft postType rows, in a table whose family the caller can open (`data.custom.tables.read` or `data.system.tables.read`) | Owner, Admin  |
 | `content.edit.own`        | Edit rows where `author_user_id = me`                               | Owner, Admin  |
 | `content.edit.any`        | Edit any row                                                        | Owner, Admin  |
 | `content.publish.own`     | Publish own rows                                                    | Owner, Admin  |
@@ -69,19 +69,21 @@ presence is not a doc write, so viewers are visible peers.
 
 The `own / any` split is the standard CMS workflow: a contributor can edit/publish their own posts; an editor (`content.edit.any`, `content.publish.any`) can manage everyone's.
 
+**Reading rows comes with the table.** A caller who can open a table family (`data.*.tables.read` or `.manage`) reads every row of its tables, with no `content.*` right needed. The one narrowing: a caller holding `content.edit.own` or `content.publish.own` and none of `content.edit.any` / `content.publish.any` / `content.manage` reads only the rows it owns (`seesOnlyOwnRows` in `server/auth/dataAccess.ts`). Editing, publishing and creating still need their `content.*` right. A service account or MCP connector acts with its grant cut down to its owner's capabilities (`delegatedCapabilities`); when the owner is own-only and the grant leaves the `own` right out, the token gets no table capability, so narrowing a grant never reads more than the owner.
+
 ### Data workspace (schema + raw rows + bundles)
 
 The Data workspace is split from the Content workspace: Content owns row-level editorial via `content.*`; Data owns schema design, cross-collection row moves, and bundle export/import. Table read/manage is further split **system vs custom**, so a persona (e.g. Client) can browse and manage custom tables without ever seeing the four internal system tables (`posts`, `pages`, `components`, `layouts`).
 
 | Capability                    | Grants                                                              | Roles         |
 |-------------------------------|---------------------------------------------------------------------|---------------|
-| `data.custom.tables.read`     | Open the Data workspace; see + browse **custom** tables and their field schemas | Owner, Admin, Client |
+| `data.custom.tables.read`     | Open the Data workspace; see + browse **custom** tables, their field schemas and their rows (read-only) | Owner, Admin, Client |
 | `data.custom.tables.manage`   | Create, rename, delete **custom** tables; add/rename/delete fields; change primary field, route base. **Step-up gated** — changes public URL surface. | Owner, Admin |
-| `data.system.tables.read`     | See + open the four **system** tables (`posts`/`pages`/`components`/`layouts`). | Owner, Admin |
+| `data.system.tables.read`     | See + open the four **system** tables (`posts`/`pages`/`components`/`layouts`) and read their rows, drafts included (read-only). | Owner, Admin |
 | `data.system.tables.manage`   | On a system table: add/edit/remove **custom** fields and set the primary field. The table's identity (name, slug, route base, labels, kind) and its **built-in fields** are frozen for everyone — `assertSystemTableUpdateAllowed` rejects those edits server-side. Built-in field *values* on the structural system tables (pages/components/layouts) are read-only in the grid; `posts` built-ins stay editable. | Owner, Admin |
-| `data.rows.move`       | `PATCH /data/rows/:id/table` — move a row to a different table (changes its public URL because route base differs per table). | Owner, Admin |
-| `data.export`          | `GET /export` and `POST /import/preview` (read-only bundle ops). Row visibility is filtered against `canSeeAllDataRows`. | Owner, Admin |
-| `data.import`          | `POST /import` (write). **`replace` strategy ALSO requires `content.manage` AND step-up.** Bundles carrying a site shell ALSO require `site.structure.edit`. | Owner, Admin |
+| `data.rows.move`       | `PATCH /data/rows/:id/table` — move a row to a different table (changes its public URL because route base differs per table). The caller must be able to edit the row and to open the destination table's family. | Owner, Admin |
+| `data.export`          | `GET /export` and `POST /import/preview` (read-only bundle ops). Tables and rows follow what the caller can read (`canReadTable`, `rowVisibilityFor`, `canReadDataRow`: all rows of the families it can open, or only its own for an own-only caller). A table family the caller cannot open is left out of the export (and refused in a preview), and `data.export` does not grant read access to private attachments or otherwise unreadable content. Published site snapshots are exported only to a caller who can open the system tables. | Owner, Admin |
+| `data.import`          | `POST /import` (write). **`replace` strategy ALSO requires `content.manage` AND step-up.** Bundles carrying a site shell ALSO require `site.structure.edit`. The importer must be able to open the family of every table the import lands in: each table the bundle carries, the table each row names, and the current table of any local row it overwrites. `replace` needs both families. A bundle that creates a table, or changes or deletes the schema of one that exists, ALSO needs that family's manage capability. | Owner, Admin |
 
 ### Media (granular split)
 
@@ -98,7 +100,7 @@ Was a single `runtime.manage`. Split because adapter election (bytes go to a plu
 
 | Capability             | Grants                                                              | Roles         |
 |------------------------|---------------------------------------------------------------------|---------------|
-| `runtime.dependencies` | Edit site `package.json` dependencies; trigger `POST /runtime/dependencies/resolve`. | Owner, Admin |
+| `runtime.dependencies` | Edit site `package.json` dependencies; trigger `POST /runtime/dependencies/resolve`; preview and validate a draft with a dependency lock that is not saved yet; save a changed dependency lock (site save, live editing, or importing a bundle that locks packages). | Owner, Admin |
 | `storage.elect`        | Read dashboard storage usage; elect a media storage adapter per asset role (originals / variants / avatars / fonts); elect/clear the variant delegate; verify adapter credentials. | Owner, Admin |
 | `storage.migrate`      | Run the migration SSE that moves bytes between adapters after an election change. | Owner, Admin |
 
@@ -133,6 +135,21 @@ This applies to both creating users and changing an existing user's role.
 |------------------|---------------------------------------------------------------------|---------------|
 | `audit.read`     | Read the dedicated `/admin/api/cms/audit` endpoint AND the Dashboard activity widget (previously leaked to every authenticated user — see A2 fix). | Owner, Admin |
 
+### Email
+
+| Capability       | Grants                                                              | Roles         |
+|------------------|---------------------------------------------------------------------|---------------|
+| `mail.manage`    | The Email workspace (`/admin/api/cms/mail/*`): connectors, defaults, templates, test sends, activity. Adding or removing a connector, replacing its secret and changing the defaults also need step-up. | Owner, Admin |
+
+### Members
+
+Site members are people who sign in on the published site. They are not admin users and hold no capabilities themselves; these two capabilities are for the admins who look after them. See [docs/features/members.md](../features/members.md).
+
+| Capability       | Grants                                                              | Roles         |
+|------------------|---------------------------------------------------------------------|---------------|
+| `members.read`   | List and view site members, their tags and activity.                | Owner, Admin |
+| `members.manage` | Invite, tag, suspend and delete site members; change member settings. | Owner, Admin |
+
 ### AI runtime
 
 Was a single `ai.use`. Split so a Client persona can have chat assistance without the agent being able to mutate the editor store on their behalf.
@@ -152,12 +169,12 @@ Four built-in `SYSTEM_ROLES`:
 
 | Role     | id        | Capabilities                                                                 | Boot behaviour |
 |----------|-----------|------------------------------------------------------------------------------|----------------|
-| Owner    | `owner`   | All 40 (`CORE_CAPABILITIES`)                                                 | Force-resynced on every boot. Owner-only `roles.manage`. |
-| Admin    | `admin`   | All 40 except `roles.manage`                                                 | **Force-resynced on every boot** (changed from previous "seeded once"). Hand-edits restored at boot. |
-| Client   | `client`  | `dashboard.read`, `site.read`, `site.content.edit`, `media.read`, `data.custom.tables.read` | Seeded once; freely editable. Sees custom tables only — never the system tables. |
-| Member   | `member`  | (none)                                                                       | Seeded once; freely editable. |
+| Owner    | `owner`   | All 43 (`CORE_CAPABILITIES`)                                                 | Force-resynced on every boot. Owner-only `roles.manage`. |
+| Admin    | `admin`   | All 43 except `roles.manage`                                                 | **Force-resynced on every boot** (changed from previous "seeded once"). Hand-edits restored at boot. |
+| Client   | `client`  | `dashboard.read`, `site.read`, `site.content.edit`, `media.read`, `data.custom.tables.read` | Seeded once; freely editable. Reads custom tables and their rows — never the system tables. |
+| No access | `member` | (none)                                                                       | Seeded once; freely editable. An admin account with nothing granted; unrelated to site members. |
 
-A new capability added to the codebase appears on Owner AND Admin on the next boot (force-sync). Client and Member don't auto-update — users grant the new capability via the Roles admin page if they want it. Existing **custom** roles also don't auto-update — same reason.
+A new capability added to the codebase appears on Owner AND Admin on the next boot (force-sync). Client and No access don't auto-update — users grant the new capability via the Roles admin page if they want it. Existing **custom** roles also don't auto-update — same reason.
 
 The trade-off for Admin force-sync: an operator who hand-removes a capability from Admin through the UI gets it back at next boot. That's intentional — capability grants for built-in roles are a code-level decision. Operators who need a "limited admin" persona should create a custom role.
 
@@ -275,7 +292,7 @@ For workspace-level gating, `canAccessWorkspace(user, section)` is the single so
    const user = await requireCapability(req, db, 'analytics.read')
    if (user instanceof Response) return user
    ```
-5. Add a `CAPABILITY_META` entry + a `CAPABILITY_GROUPS` section in `src/admin/pages/users/utils/capabilities.ts` so the role-edit dialog renders a checkbox for it. The picker-coverage test fails until you do.
+5. Add a `CAPABILITY_META` entry + a `CAPABILITY_GROUPS` section in `src/admin/shared/CapabilityPicker/` so the role-edit dialog renders a checkbox for it. The picker-coverage test fails until you do.
 6. Existing **custom roles** will NOT have the new capability until users grant it through the Roles admin page.
 7. Update this doc (table + adjacent docs) so agents and humans can find the new capability.
 
@@ -330,6 +347,6 @@ if (userHasAnyCapability(user, SITE_WRITE_CAPABILITIES)) { /* allow save */ }
   - `server/auth/authz.ts` — `requireCapability`, `requireAnyCapability`, `userHasCapability`, `requireStepUp`
   - `server/repositories/roles.ts` — role persistence + `syncSystemRoles`
   - `src/admin/access.ts` — `canAccessWorkspace`, `firstAccessibleWorkspace`, per-workspace helpers
-  - `src/admin/pages/users/utils/capabilities.ts` — `CAPABILITY_META`, `CAPABILITY_GROUPS`
+  - `src/admin/shared/CapabilityPicker/` — `CAPABILITY_META`, `CAPABILITY_GROUPS`
   - `server/handlers/cms/roles.ts` — `/admin/api/cms/roles` (gated by `roles.manage`)
   - Architecture tests: `src/__tests__/architecture/capability-picker-coverage.test.ts`, `src/__tests__/architecture/cms-handlers-capability-gated.test.ts`

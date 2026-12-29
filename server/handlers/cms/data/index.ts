@@ -15,6 +15,7 @@
  *   /admin/api/cms/data/tables/:id/loop-preview   (GET)
  *   /admin/api/cms/data/rows/:id                  (GET, PUT, DELETE)
  *   /admin/api/cms/data/rows/:id/publish          (POST)
+ *   /admin/api/cms/data/rows/:id/published-at     (PATCH)
  *   /admin/api/cms/data/rows/:id/status           (PATCH)
  *   /admin/api/cms/data/rows/:id/author           (PATCH)
  *   /admin/api/cms/data/rows/:id/table            (PATCH)
@@ -43,7 +44,7 @@ export async function handleDataRoutes(
   try {
     return (await handleDataMetaRoutes(req, db, scope))
       ?? (await handleDataSearchRoute(req, db, scope))
-      ?? (await handleDataTableRoutes(req, db, scope))
+      ?? (await handleDataTableRoutes(req, db, scope, options))
       ?? (await handleDataRowRoutes(req, db, scope, options))
   } catch (err) {
     if (err instanceof PagePublishError) return jsonResponse({ error: err.message }, { status: 409 })

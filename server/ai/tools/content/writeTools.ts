@@ -68,7 +68,7 @@ const createDocumentTool: AiTool = {
   execution: 'browser',
   requiredCapabilities: ['content.create'],
   description:
-    "Create a new draft document in a POST TYPE (`tableId` must be one content_list_collections returned). `fields` is a Record<fieldId, value> per the collection's schema; omit to create an empty draft. Success data includes the new id as `documentId`; the bridge auto-switches the user's editor to the new doc so they can see what you built. Use content_set_document_status separately to publish or schedule it. For a row in a reusable data table, use data_create_rows instead — this tool needs the Content editor open and cannot write one.",
+    "Create a new draft document in a POST TYPE (`tableId` must be one content_list_collections returned). `fields` is a Record<fieldId, value> per the collection's schema; omit to create an empty draft. A field id the collection does not have is refused and nothing is created. Success data includes the new id as `documentId`; the bridge auto-switches the user's editor to the new doc so they can see what you built. Use content_set_document_status separately to publish or schedule it. For a row in a reusable data table, use data_create_rows instead — this tool needs the Content editor open and cannot write one.",
   inputSchema: CreateDocumentInput,
   outputSchema: ContentCreateDocumentOutputSchema,
 }
@@ -100,6 +100,7 @@ const SetDocumentStatusInput = Type.Object({
   documentId: Type.String({ minLength: 1 }),
   status: DocumentStatus,
   scheduledAt: Type.Optional(Type.String({ minLength: 1 })),
+  publishedAt: Type.Optional(Type.String({ minLength: 1 })),
 })
 
 const setDocumentStatusTool: AiTool = {
@@ -108,7 +109,7 @@ const setDocumentStatusTool: AiTool = {
   execution: 'browser',
   requiredCapabilities: DOCUMENT_PUBLISH_CAPS,
   description:
-    "Set the document's lifecycle status. `status='scheduled'` requires `scheduledAt` (ISO datetime). Publishing requires the user to hold content.publish.own (own docs) or content.publish.any (any doc).",
+    "Set the document's lifecycle status. `status='scheduled'` requires `scheduledAt` (ISO datetime, in the future). `status='published'` accepts an optional `publishedAt` (ISO datetime, now or in the past) to publish under that date — use it to backdate migrated posts or to correct the date of an already-published one (re-publishing it with `publishedAt`). Without `publishedAt`, a re-publish keeps the document's existing publish date; only a never-dated document gets the current time. Publishing requires the user to hold content.publish.own (own docs) or content.publish.any (any doc).",
   inputSchema: SetDocumentStatusInput,
   outputSchema: AcknowledgementOutputSchema,
 }
@@ -129,7 +130,7 @@ const setDocumentFieldTool: AiTool = {
   execution: 'browser',
   requiredCapabilities: DOCUMENT_EDIT_CAPS,
   description:
-    "Write one field on a document. The document MUST be the active one — call content_set_active_document first, or the write is refused. (content_create_document leaves the new document active, so create-then-fill needs no extra call.) `value` shape depends on the field type (read content_get_collection_schema first if unsure): text/longText/richText/url/email → string; number → number; boolean → boolean; date/dateTime → ISO string; select → option id; multiSelect → option id[]; media → { id } or { id }[]; relation → { rowId } or { rowId }[]; body → markdown string. Bridge converts markdown ↔ Tiptap automatically for body.",
+    "Write one field on a document. The document MUST be the active one — call content_set_active_document first, or the write is refused. A `fieldId` the collection does not have is refused with the list of its field ids. (content_create_document leaves the new document active, so create-then-fill needs no extra call.) `value` shape depends on the field type (read content_get_collection_schema first if unsure): text/longText/richText/url/email → string; number → number; boolean → boolean; date/dateTime → ISO string; select → option id; multiSelect → option id[]; media → { id } or { id }[]; relation → { rowId } or { rowId }[]; body → markdown string. Bridge converts markdown ↔ Tiptap automatically for body.",
   inputSchema: SetDocumentFieldInput,
   outputSchema: AcknowledgementOutputSchema,
 }
@@ -149,7 +150,7 @@ const setDocumentFieldsTool: AiTool = {
   execution: 'browser',
   requiredCapabilities: DOCUMENT_EDIT_CAPS,
   description:
-    'Batch-write multiple fields on one document. The document MUST be the active one — call content_set_active_document first, or the write is refused. `fields` is Record<fieldId, value>; same per-type shapes as content_set_document_field. Prefer this when generating a whole post (title + slug + body + seo* in one call), and when filling several documents in sequence set each one active before writing to it.',
+    'Batch-write multiple fields on one document. The document MUST be the active one — call content_set_active_document first, or the write is refused. `fields` is Record<fieldId, value>; same per-type shapes as content_set_document_field. One field id the collection does not have refuses the whole batch. Prefer this when generating a whole post (title + slug + body + seo* in one call), and when filling several documents in sequence set each one active before writing to it.',
   inputSchema: SetDocumentFieldsInput,
   outputSchema: AcknowledgementOutputSchema,
 }

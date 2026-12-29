@@ -309,7 +309,7 @@ describe('system-table rows', () => {
  * Retraction and deletion stay available on a branch — they write through
  * `ctx.branch` — but must not touch main's baked artefact or its render
  * cache. The branch here is a real fork, which is what makes that dangerous:
- * every row keeps main's logical id and slug, and `removeDataRowArtefact`
+ * every row keeps main's logical id and slug, and `retractDataRowArtefacts`
  * resolves the route by row id with NO branch filter, so an unguarded branch
  * retraction unlinks main's live page.
  */

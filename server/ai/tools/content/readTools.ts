@@ -55,6 +55,10 @@ import type { DataField, DataRow, DataTableListItem } from '@core/data/schemas'
 // the HTTP data routes decide it. The floor alone is not authorization: a
 // content.edit.own caller must only ever see its own rows (GHSA-x5cc).
 const DOCUMENT_READ_CAPS: readonly CoreCapability[] = [
+  'data.custom.tables.read',
+  'data.custom.tables.manage',
+  'data.system.tables.read',
+  'data.system.tables.manage',
   'content.create',
   'content.edit.own',
   'content.edit.any',
@@ -163,10 +167,11 @@ const listCollectionsTool: AiTool = {
   inputSchema: ListCollectionsInput,
   outputSchema: ContentListCollectionsOutputSchema,
   handler: async (_input, ctx) => {
+    const principal = principalOf(ctx)
     const tables = await listDataTablesWithCounts(ctx.db, ctx.branch)
     return {
       collections: tables
-        .filter((t) => CONTENT_KIND_VISIBLE.has(t.kind))
+        .filter((t) => CONTENT_KIND_VISIBLE.has(t.kind) && canReadTable(principal, t))
         .map(projectCollection),
     }
   },
@@ -193,7 +198,10 @@ const getCollectionSchemaTool: AiTool = {
     const { tableId } = input as Static<typeof GetCollectionSchemaInput>
     const tables = await listDataTablesWithCounts(ctx.db, ctx.branch)
     const table = tables.find((t) => t.id === tableId)
-    if (!table) {
+    // These tools serve the Content workspace, where a table the caller
+    // cannot open has nothing to offer; it reads as missing. (The wider
+    // `canSeeTableSchema` is for the site editor's loop pickers.)
+    if (!table || !canReadTable(principalOf(ctx), table)) {
       return { ok: false, error: `Collection ${tableId} not found.` }
     }
     const fields = normalizeDataTableFields(table.fields)

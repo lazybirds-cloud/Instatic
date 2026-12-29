@@ -2,6 +2,7 @@ export { cmsAdapter } from './cms'
 export { getCmsPublishStatus, publishCmsDraft } from './cmsPublish'
 export {
   buildCmsRuntimePreview,
+  listCmsCanvasPluginStylesheets,
   resolveCmsRuntimeDependencies,
   validateCmsRuntimeScripts,
 } from './cmsRuntime'
@@ -21,10 +22,13 @@ export {
   publishCmsDataRow,
   saveCmsDataRowDraft,
   scheduleCmsDataRowPublish,
+  setCmsDataRowPublishedAt,
   updateCmsDataRowAuthor,
   updateCmsDataRowStatus,
   updateCmsDataRowTable,
   updateCmsDataTable,
+  getCmsDataTableAccess,
+  setCmsDataTableAccess,
   listCmsDataRowVersions,
   restoreCmsDataRowVersion,
 } from './cmsData'
@@ -60,6 +64,7 @@ export {
 export {
   createCmsRole,
   createCmsUser,
+  inviteCmsUser,
   deleteCmsRole,
   deleteCmsUser,
   listCmsAuditEvents,
@@ -69,6 +74,25 @@ export {
   updateCmsUser,
 } from './cmsUsers'
 export type { CmsAuditEvent, CmsRole } from './cmsUsers'
+export {
+  createCmsMemberApp,
+  deleteCmsMember,
+  deleteCmsMemberApp,
+  disconnectCmsMemberApp,
+  downloadCmsMemberData,
+  getCmsMember,
+  getCmsMemberSettings,
+  grantCmsMemberTag,
+  inviteCmsMember,
+  listCmsMemberApps,
+  listCmsMembers,
+  revokeCmsMemberTag,
+  saveCmsMemberSettings,
+  signOutCmsMember,
+  suspendCmsMember,
+  unsuspendCmsMember,
+  type CmsMemberListQuery,
+} from './cmsMembers'
 export {
   changeCurrentUserPassword,
   deleteCurrentUserAvatar,
@@ -123,3 +147,18 @@ export {
   getCmsRegistryProfile,
   searchCmsRegistry,
 } from './cmsRegistry'
+export {
+  createCmsMailConnector,
+  deleteCmsMailConnector,
+  getCmsMailActivity,
+  getCmsMailOverview,
+  listCmsMailTemplates,
+  resetCmsMailTemplate,
+  saveCmsMailDefaults,
+  saveCmsMailTemplate,
+  setCmsMailTemplateSending,
+  setCmsMailConnectorSecret,
+  testCmsMailConnector,
+  testCmsMailTemplate,
+  type CmsMailActivityQuery,
+} from './cmsMail'

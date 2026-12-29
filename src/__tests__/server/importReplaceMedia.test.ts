@@ -28,10 +28,16 @@ import {
   sessionExpiry,
 } from '../../../server/auth/tokens'
 import { getDraftSite, saveDraftSite } from '../../../server/repositories/site'
-import { createMediaAsset, getMediaAsset, listMediaAssets } from '../../../server/repositories/media'
+import {
+  createMediaAsset,
+  findMediaAssetsByContentHash,
+  getMediaAsset,
+  listMediaAssets,
+} from '../../../server/repositories/media'
 import { insertBranch } from '../../../server/repositories/branches'
 import { handleImportArchiveRoute } from '../../../server/handlers/cms/importArchive'
 import { handleImportRoute } from '../../../server/handlers/cms/import'
+import { discardRequestBody } from '../../../server/http'
 import { mediaStorageRegistry } from '@core/plugins/mediaStorageRegistry'
 import { BUNDLE_ARCHIVE_MANIFEST_PATH } from '@core/data/bundleArchive'
 import { ImportResultSchema } from '@core/data/bundleSchema'
@@ -191,6 +197,35 @@ describe('replace import removes the previous site media', () => {
     if (!res) throw new Error('archive import route did not handle the request')
     return res
   }
+
+  test('hands the upload back when it refuses an archive, so the rest can arrive before the reply', async () => {
+    // The refusal is decided on the first bytes; the rest is still on its way.
+    let sent = 0
+    let finished = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent === 4) {
+          finished = true
+          controller.close()
+          return
+        }
+        sent += 1
+        controller.enqueue(new Uint8Array(64 * 1024).fill(7))
+      },
+    })
+    const req = new Request('http://localhost/admin/api/cms/import/archive?strategy=replace', {
+      method: 'POST',
+      headers: { 'content-type': 'application/zip' },
+      body,
+    })
+    req.headers.set('cookie', cookie)
+    const res = await handleImportArchiveRoute(req, db, MAIN_SCOPE, { uploadsDir })
+    expect(res?.status).toBe(400)
+    expect(finished).toBe(false)
+    expect(req.body?.locked).toBe(false)
+    await discardRequestBody(req, Number.POSITIVE_INFINITY)
+    expect(finished).toBe(true)
+  })
 
   async function mediaIds(): Promise<string[]> {
     const active = await listMediaAssets(db)
@@ -371,4 +406,70 @@ describe('replace import removes the previous site media', () => {
     expect(await mediaIds()).toEqual(['a-font', 'a-logo', 'b-logo'])
     expect(await fileExists(join(uploadsDir, 'logo-a.png'))).toBe(true)
   })
+})
+
+describe('bundle imports keep the media content hash in step with the bytes', () => {
+  let testDb: TestDb
+  let db: DbClient
+  let uploadsDir: string
+  let cookie: string
+
+  const sha = (bytes: Uint8Array) => new Bun.CryptoHasher('sha256').update(bytes).digest('hex')
+  const logoA = bytesOf(PNG_MAGIC, 0x0a)
+  const logoB = bytesOf(PNG_MAGIC, 0x0b)
+
+  beforeEach(async () => {
+    testDb = await createTestDb()
+    db = testDb.db
+    uploadsDir = await mkdtemp(join(tmpdir(), 'instatic-hash-media-'))
+    mediaStorageRegistry.__reset()
+    mediaStorageRegistry.configureLocalDisk({ uploadsDir })
+    cookie = await seedOwner(db)
+  })
+
+  afterEach(async () => {
+    mediaStorageRegistry.__reset()
+    await testDb.cleanup()
+    await rm(uploadsDir, { recursive: true, force: true })
+  })
+
+  async function importArchive(media: ArchiveMedia[]): Promise<void> {
+    const req = new Request('http://localhost/admin/api/cms/import/archive?strategy=merge-overwrite', {
+      method: 'POST',
+      headers: { 'content-type': 'application/zip' },
+      body: buildArchive({ media, includeSite: false }),
+    })
+    req.headers.set('cookie', cookie)
+    const res = await handleImportArchiveRoute(req, db, MAIN_SCOPE, { uploadsDir })
+    expect(res?.status).toBe(200)
+  }
+
+  async function importJson(media: ArchiveMedia[]): Promise<void> {
+    const bundle = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      tables: [],
+      rows: [],
+      media: media.map((asset) => ({ ...mediaEntry(asset), bytesBase64: Buffer.from(asset.bytes).toString('base64') })),
+    }
+    const req = new Request('http://localhost/admin/api/cms/import?strategy=merge-overwrite', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(bundle),
+    })
+    req.headers.set('cookie', cookie)
+    const res = await handleImportRoute(req, db, MAIN_SCOPE, { uploadsDir })
+    expect(res?.status).toBe(200)
+  }
+
+  for (const [label, importBundle] of [['archive', () => importArchive], ['JSON', () => importJson]] as const) {
+    test(`a ${label} import hashes its media and re-hashes bytes overwritten at the same id`, async () => {
+      await importBundle()([{ id: 'logo', storagePath: 'logo.png', mimeType: 'image/png', bytes: logoA }])
+      expect((await findMediaAssetsByContentHash(db, [sha(logoA)])).map((m) => m.id)).toEqual(['logo'])
+
+      await importBundle()([{ id: 'logo', storagePath: 'logo.png', mimeType: 'image/png', bytes: logoB }])
+      expect(await findMediaAssetsByContentHash(db, [sha(logoA)])).toEqual([])
+      expect((await findMediaAssetsByContentHash(db, [sha(logoB)])).map((m) => m.id)).toEqual(['logo'])
+    })
+  }
 })

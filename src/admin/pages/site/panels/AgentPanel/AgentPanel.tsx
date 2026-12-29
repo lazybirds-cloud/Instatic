@@ -19,6 +19,7 @@
  * @see Guideline #410 — 3 Self-Contained Independent Panels
  */
 
+import { Alert } from '@ui/components/Alert'
 import { useRef, useEffect, useState, memo } from 'react'
 import { useAgentStore, useAgentStoreApi } from '@admin/ai/useAgentStore'
 import { useAsyncResource } from '@admin/lib/useAsyncResource'
@@ -313,9 +314,10 @@ export function AgentPanel({
         {/* Generic error banner — only show when it's NOT the dedicated
             no-credential message (which renders via the setup empty state). */}
         {agentError && !noProviderError && (
-          <div role="alert" className={styles.errorBanner}>
-            <p className={styles.errorBannerText}>{agentErrorCopy(agentError)}</p>
-            {!isStreaming && (
+          <Alert
+            tone="danger"
+            data-testid="agent-error-alert"
+            action={!isStreaming && (
               <Button
                 variant="ghost"
                 size="xs"
@@ -325,7 +327,9 @@ export function AgentPanel({
                 Tentar de novo
               </Button>
             )}
-          </div>
+          >
+            {agentErrorCopy(agentError)}
+          </Alert>
         )}
       </div>
 
@@ -351,7 +355,7 @@ export function AgentPanel({
       )}
       {variant === 'floating' && (
         <PanelResizeHandle
-          panelLabel="AI Assistant"
+          panelLabel="Assistente de IA"
           resizeHandleProps={resizeHandleProps}
         />
       )}
@@ -657,17 +661,13 @@ function AgentEmptyState({ mode }: { mode: ComposerLockReason | 'prompt' }) {
 
 function AgentCredentialAlert({ mode }: { mode: ComposerLockReason }) {
   return (
-    <div role="alert" className={styles.credentialAlert}>
-      <p className={styles.credentialAlertText}>
-        {mode === 'setup'
-          ? 'Nenhuma credencial de IA configurada ainda.'
-          : 'Escolha um modelo abaixo, ou defina um padrão nas configurações de IA.'}
-      </p>
-      <AgentSettingsButton
-        variant="inline"
-        label={mode === 'setup' ? 'Abrir configurações de IA' : 'Definir um padrão'}
-      />
-    </div>
+    <Alert tone="warning" action={
+      <AgentSettingsButton variant="inline" label={mode === 'setup' ? 'Abrir configurações de IA' : 'Definir um padrão'} />
+    }>
+      {mode === 'setup'
+        ? 'Nenhuma credencial de IA configurada ainda.'
+        : 'Escolha um modelo abaixo, ou defina um padrão nas configurações de IA.'}
+    </Alert>
   )
 }
 

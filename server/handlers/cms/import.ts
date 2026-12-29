@@ -1,3 +1,5 @@
+import { AttachmentConflictError } from '../../repositories/rowAttachments'
+import { BundleAttachmentError } from '../../repositories/bundleAttachments'
 /**
  * Site bundle import endpoint.
  *
@@ -36,26 +38,35 @@
  *                                  radius operation in the CMS)
  *   bundles carrying a `site`:     ALSO `site.structure.edit` (the site
  *                                  shell replace is a structural edit)
+ *   bundles that publish:          ALSO `pages.publish`, `content.publish.any`
+ *                                  AND step-up (published versions, or a
+ *                                  `scheduled` row on main)
  */
 import { validateBundlePublication, BundlePublicationError } from '../../repositories/bundlePublication'
-import { applySiteBundle, removeDeletedMediaFiles } from './importApply'
+import { applySiteBundle, removeDeletedMediaFiles, SYSTEM_TABLE_IDS } from './importApply'
+import { canManageTable, canReadDataRow, canReadTable } from '../../auth/dataAccess'
+import { isGrantableMemberTag } from '@core/members'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { DbClient } from '../../db/client'
 import { validateAndSanitizeMediaBytes, resolveMediaWriteTarget } from './importMediaValidation'
+import { mediaContentHash } from './mediaUpload'
 import { requireCapability, requireStepUp, userHasCapability } from '../../auth/authz'
 import type { AuthUser } from '../../repositories/users'
+import type { DataTable } from '@core/data/schemas'
 import { importMediaAsset, assignAssetToFolders } from '../../repositories/media'
-import { jsonResponse, readValidatedBody } from '../../http'
+import { jsonResponse, readJsonBodyBytes, validatedJsonBytes } from '../../http'
 import { parseValue } from '@core/utils/typeboxHelpers'
 import { SiteBundleSchema, ImportStrategySchema, ImportResultSchema, type ImportStrategy, type SiteBundle } from '@core/data/bundleSchema'
-import { CMS_API_PREFIX, type CmsHandlerOptions } from './shared'
-import type { BranchScope } from '../../branches/scope'
+import { CMS_API_PREFIX, requestAuditContext, type CmsHandlerOptions } from './shared'
+import { createAuditEvent } from '../../repositories/audit'
+import { isMainScope, type BranchScope } from '../../branches/scope'
+import { listDataRowTableFamilies } from '../../repositories/data/rows'
+import { listDataTables } from '../../repositories/data/tables'
 
 /** ZIP local-file-header magic (`PK\x03\x04`) — enough to tell an archive from JSON. */
-function looksLikeZipArchive(body: ArrayBuffer): boolean {
-  if (body.byteLength < 4) return false
-  const head = new Uint8Array(body, 0, 4)
+function looksLikeZipArchive(head: Uint8Array): boolean {
+  if (head.byteLength < 4) return false
   return head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04
 }
 
@@ -93,7 +104,7 @@ export async function handleImportRoute(
   // here it fails schema validation, and a bare schema error sends the caller
   // hunting a bug in their bundle instead of at the wrong door — so name the
   // mistake when the body is recognisably an archive.
-  const rawBody = await req.clone().arrayBuffer()
+  const rawBody = await readJsonBodyBytes(req)
   if (looksLikeZipArchive(rawBody)) {
     return jsonResponse(
       {
@@ -104,29 +115,38 @@ export async function handleImportRoute(
       { status: 400 },
     )
   }
-  const bundle = await readValidatedBody(req, SiteBundleSchema)
+  const bundle = validatedJsonBytes(rawBody, SiteBundleSchema)
   if (!bundle) {
     return jsonResponse({ error: 'Invalid bundle: body does not conform to SiteBundleSchema' }, { status: 400 })
   }
 
   const shellDenied = authorizeImportedShell(user, bundle.site !== undefined)
   if (shellDenied) return shellDenied
+  const lockDenied = authorizeImportedDependencyLock(user, bundle)
+  if (lockDenied) return lockDenied
+  const tablesDenied = await authorizeImportedTables(db, scope, user, bundle, strategy)
+  if (tablesDenied) return tablesDenied
+
+  const tableAccessDenied = await authorizeImportedTableAccess(req, db, scope, user, bundle)
+  if (tableAccessDenied) return tableAccessDenied
 
   const publicationInvalid = validateImportedPublication(bundle)
   if (publicationInvalid) return publicationInvalid
-  const publicationDenied = await authorizeImportedPublication(req, db, user, bundle)
+  const publicationDenied = await authorizeImportedPublication(req, db, user, scope, bundle)
   if (publicationDenied) return publicationDenied
 
   const applied = await applySiteBundle(db, scope, {
     bundle,
     strategy,
     carriesMedia: bundle.media !== undefined,
+    mayChangePageStructure: userHasCapability(user, 'site.structure.edit'),
     uploadsDir: options.uploadsDir,
   }).catch((err: unknown) => {
-    if (err instanceof BundlePublicationError) return jsonResponse({ error: err.message }, { status: 400 })
+    if (err instanceof BundlePublicationError || err instanceof BundleAttachmentError || err instanceof AttachmentConflictError) return jsonResponse({ error: err.message }, { status: 400 })
     throw err
   })
   if (applied instanceof Response) return applied
+  await recordImportedTableAccess(req, db, user, applied.tableAccessAdded)
   // After commit, before the bundle's media lands: a bundle file at a deleted
   // asset's storage path must be written after the old bytes are removed.
   await removeDeletedMediaFiles(applied.deletedMedia)
@@ -150,10 +170,8 @@ export async function handleImportRoute(
         // Without this, a `data.import` caller could write arbitrary HTML/JS
         // (e.g. `published/current/index.html`) served same-origin as /admin.
         const target = resolveMediaWriteTarget(uploadsDir, asset.storagePath)
-        const safeBytes = validateAndSanitizeMediaBytes(
-          Buffer.from(asset.bytesBase64, 'base64'),
-          asset,
-        )
+        const bundleBytes = Buffer.from(asset.bytesBase64, 'base64')
+        const safeBytes = validateAndSanitizeMediaBytes(bundleBytes, asset)
         await mkdir(dirname(target), { recursive: true })
         await writeFile(target, safeBytes)
 
@@ -163,6 +181,7 @@ export async function handleImportRoute(
           filename: asset.filename,
           mimeType: asset.mimeType,
           sizeBytes: safeBytes.length,
+          contentHash: mediaContentHash(bundleBytes),
           storagePath: asset.storagePath,
           publicPath: `/uploads/${asset.storagePath}`,
           altText: asset.altText,
@@ -200,6 +219,7 @@ export async function handleImportRoute(
     rowsInserted: applied.rowsInserted,
     rowsReplaced: applied.rowsReplaced,
     rowsSkipped: applied.rowsSkipped,
+    rowsImportedAsDraft: applied.rowsImportedAsDraft,
     mediaImported,
     mediaFoldersImported: applied.mediaFoldersImported,
     redirectsImported: applied.redirectsImported,
@@ -248,6 +268,180 @@ export function authorizeImportedShell(user: AuthUser, carriesSite: boolean): Re
   return null
 }
 
+/**
+ * A bundle whose site or published snapshots lock runtime packages makes the
+ * server install them, which is what `runtime.dependencies` is for. Shared
+ * with the archive endpoint.
+ */
+export function authorizeImportedDependencyLock(
+  user: AuthUser,
+  bundle: Pick<SiteBundle, 'site' | 'publication'>,
+): Response | null {
+  const sites = [bundle.site, ...(bundle.publication?.snapshots ?? []).map((snapshot) => snapshot.site)]
+  const locksPackages = sites.some((site) => Object.keys(site?.runtime?.dependencyLock?.packages ?? {}).length > 0)
+  if (locksPackages && !userHasCapability(user, 'runtime.dependencies')) {
+    return jsonResponse(
+      { error: 'This bundle installs runtime packages, which requires the "Manage runtime dependencies" capability' },
+      { status: 403 },
+    )
+  }
+  return null
+}
+
+/**
+ * The family each table id belongs to on this installation. A local table has
+ * its stored flag; a table an import would create lands custom unless its id
+ * is one of the four system ids. A bundle's own `system` flag is never read:
+ * the import does not write it, so it says nothing about where a table lands.
+ */
+async function tableFamilyResolver(db: DbClient, scope: BranchScope): Promise<{
+  localTables: DataTable[]
+  familyOf: (tableId: string) => { system: boolean }
+}> {
+  const localTables = await listDataTables(db, scope)
+  const localSystem = new Map(localTables.map((table) => [table.id, table.system]))
+  return {
+    localTables,
+    familyOf: (tableId) => ({ system: localSystem.get(tableId) ?? SYSTEM_TABLE_IDS.has(tableId) }),
+  }
+}
+
+/** JSON with object keys sorted, so two equal values compare equal however they were stored. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner !== null && typeof inner === 'object' && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner)
+}
+
+/** The part of a table an import writes, as one comparable string. */
+function importedSchema(table: SiteBundle['tables'][number]): string {
+  return canonicalJson([
+    table.name, table.slug, table.routeBase, table.singularLabel, table.pluralLabel, table.primaryFieldId, table.fields,
+    // `replace` recreates custom tables, so it writes these two as well.
+    table.kind, table.createdByPluginId ?? null,
+  ])
+}
+
+/**
+ * An import writes into tables, so the importer needs the same table-family
+ * read capability a row write through the data routes needs. `data.import`
+ * says the caller may apply a bundle, not which tables it may open. Shared
+ * with the archive and preview endpoints.
+ *
+ * The families are taken from where the import actually lands, not from what
+ * the bundle says about itself:
+ *   - every table the bundle carries (its schema is created or rewritten);
+ *   - the table each row names, which need not be one the bundle carries;
+ *   - the current table of a local row with the same id, trashed rows
+ *     included, which the import overwrites or moves;
+ *   - both families for `replace`, which deletes every row first.
+ * A table that exists locally is judged by its local `system` flag.
+ *
+ * Creating a table, or changing or deleting the schema of one that exists,
+ * is table management, as it is through the table routes: it needs the
+ * family's manage capability, not just the right to open it.
+ */
+export async function authorizeImportedTables(
+  db: DbClient,
+  scope: BranchScope,
+  user: AuthUser,
+  bundle: Pick<SiteBundle, 'tables' | 'rows' | 'redirects'>,
+  strategy: ImportStrategy | 'preview',
+): Promise<Response | null> {
+  // A stored id is `<branch>:<id>` off main, so a bundle id holding the
+  // separator would address another branch's table or row. No real id has it.
+  const ids = [
+    ...bundle.tables.map((table) => table.id),
+    ...bundle.rows.flatMap((row) => [row.id, row.tableId]),
+    ...(bundle.redirects ?? []).flatMap((redirect) => [redirect.tableId, redirect.targetRowId]),
+  ]
+  if (ids.some((id) => id.includes(':'))) {
+    return jsonResponse({ error: 'A table or row id in this bundle contains ":"' }, { status: 400 })
+  }
+  const denied = jsonResponse({ error: 'This bundle holds tables you do not have permission to open' }, { status: 403 })
+  if (strategy === 'replace' && !(canReadTable(user, { system: true }) && canReadTable(user, { system: false }))) return denied
+
+  const { localTables, familyOf } = await tableFamilyResolver(db, scope)
+  const mayOpen = (tableId: string): boolean => canReadTable(user, familyOf(tableId))
+
+  const touched = new Set([...bundle.tables.map((table) => table.id), ...bundle.rows.map((row) => row.tableId)])
+  if (![...touched].every(mayOpen)) return denied
+
+  if (strategy !== 'preview') {
+    const localById = new Map(localTables.map((table) => [table.id, table]))
+    const managed = bundle.tables.filter((table) => {
+      const local = localById.get(table.id)
+      if (!local) return true
+      return strategy !== 'merge-add' && importedSchema(table) !== importedSchema(local)
+    }).map((table) => familyOf(table.id))
+    // `replace` deletes every custom table the bundle does not bring back.
+    const bundleTableIds = new Set(bundle.tables.map((table) => table.id))
+    if (strategy === 'replace' && localTables.some((table) => !table.system && !bundleTableIds.has(table.id))) {
+      managed.push({ system: false })
+    }
+    if (!managed.every((table) => canManageTable(user, table))) {
+      return jsonResponse({ error: 'This bundle creates or changes tables, which requires permission to manage them' }, { status: 403 })
+    }
+  }
+
+  const current = await listDataRowTableFamilies(db, scope, [...new Set(bundle.rows.map((row) => row.id))])
+  if (!current.every((row) => canReadTable(user, row))) return denied
+  // An importer held to its own rows may not replace, or learn of, a row that
+  // is someone else's: the bundle row would land on it by id.
+  if (!current.every((row) => canReadDataRow(user, row))) {
+    return jsonResponse({ error: 'This bundle holds rows you do not have permission to open' }, { status: 403 })
+  }
+  return null
+}
+
+/**
+ * A bundle that limits a table to members sets who may open it, which is what
+ * the table access endpoint does. It asks for the same: the right to manage
+ * each such table, tags a member can be granted, and step-up.
+ */
+export async function authorizeImportedTableAccess(
+  req: Request,
+  db: DbClient,
+  scope: BranchScope,
+  user: AuthUser,
+  bundle: Pick<SiteBundle, 'tables' | 'tableAccess'>,
+): Promise<Response | null> {
+  const limited = bundle.tables.flatMap((table) => {
+    const rule = bundle.tableAccess?.[table.id]
+    return rule && rule.level !== 'public' ? [{ table, rule }] : []
+  })
+  if (limited.length === 0) return null
+  if (limited.some(({ rule }) => rule.level === 'tags' && !rule.tags.every(isGrantableMemberTag))) {
+    return jsonResponse({ error: 'A tag in a table access rule cannot be granted to a member' }, { status: 400 })
+  }
+  const { familyOf } = await tableFamilyResolver(db, scope)
+  const mayManage = limited.every(({ table }) => canManageTable(user, familyOf(table.id)))
+  if (!mayManage) {
+    return jsonResponse({ error: 'Importing table access rules requires permission to manage those tables' }, { status: 403 })
+  }
+  return requireStepUp(req, db, user)
+}
+
+/** An import that limited a table changed who may open it; the audit log says so. */
+export async function recordImportedTableAccess(
+  req: Request,
+  db: DbClient,
+  user: AuthUser,
+  added: ReadonlyArray<{ tableId: string; slug: string }>,
+): Promise<void> {
+  for (const table of added) {
+    await createAuditEvent(db, {
+      actorUserId: user.id,
+      action: 'data.table.access',
+      targetType: 'data_table',
+      targetId: table.tableId,
+      metadata: { slug: table.slug, source: 'import' },
+      ...requestAuditContext(req),
+    })
+  }
+}
+
 export function validateImportedPublication(bundle: SiteBundle): Response | null {
   try {
     if (bundle.publication) validateBundlePublication(bundle.publication, bundle.rows)
@@ -258,11 +452,25 @@ export function validateImportedPublication(bundle: SiteBundle): Response | null
   }
 }
 
-/** Restoring public content is a publish operation, including scripts and shared resources. */
-export async function authorizeImportedPublication(req: Request, db: DbClient, user: AuthUser, bundle: SiteBundle): Promise<Response | null> {
-  if (!bundle.publication?.rows.some((row) => row.versions.length > 0)) return null
+/**
+ * Making imported content public is a publish operation. A bundle does that
+ * in two ways: it restores published versions (with their scripts and shared
+ * resources), or it carries a `scheduled` row, which on main the scheduler
+ * publishes when it falls due. A branch has no scheduler, so a schedule
+ * imported into one publishes nothing.
+ */
+export async function authorizeImportedPublication(
+  req: Request,
+  db: DbClient,
+  user: AuthUser,
+  scope: BranchScope,
+  bundle: SiteBundle,
+): Promise<Response | null> {
+  const restoresVersions = bundle.publication?.rows.some((row) => row.versions.length > 0) ?? false
+  const schedulesPublish = isMainScope(scope) && bundle.rows.some((row) => row.status === 'scheduled')
+  if (!restoresVersions && !schedulesPublish) return null
   if (!userHasCapability(user, 'pages.publish') || !userHasCapability(user, 'content.publish.any')) {
-    return jsonResponse({ error: 'Restoring published content requires page and content publishing permissions' }, { status: 403 })
+    return jsonResponse({ error: 'Importing published or scheduled content requires page and content publishing permissions' }, { status: 403 })
   }
   return requireStepUp(req, db, user)
 }

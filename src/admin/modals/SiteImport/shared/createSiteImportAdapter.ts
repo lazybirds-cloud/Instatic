@@ -171,6 +171,7 @@ export function createSiteImportAdapter(opts: AdapterCallbacks): SiteImportAdapt
       opts.onCommitStart?.()
       const ok = useEditorStore.getState().mutateAllPagesAndSite((_site, helpers) => {
         const tx: SiteImportTransaction = {
+          importLlmsDocument: helpers.importLlmsDocument,
           addPage: (input) => helpers.addPage(input),
           putStyleRule: (rule) => helpers.putStyleRule(rule),
           overwritePage: (id, input) => helpers.overwritePage(id, input),
@@ -184,6 +185,8 @@ export function createSiteImportAdapter(opts: AdapterCallbacks): SiteImportAdapt
           overwriteColorTokens: (items) => helpers.overwriteColorTokens(items),
           addScripts: (scripts) => helpers.addScripts(scripts),
           addStylesheets: (stylesheets) => helpers.addStylesheets(stylesheets),
+          reuseSiteFiles: (items) => helpers.reuseSiteFiles(items),
+          orderImportedFiles: (kind, importOrder, addedIds) => helpers.orderImportedFiles(kind, importOrder, addedIds),
         }
         recipe(tx)
         return true

@@ -36,6 +36,7 @@ import { validateSite } from '@core/persistence/validate'
 import type { DbClient } from '../db/client'
 import type { BranchScope } from '../branches/scope'
 import {
+  findDataRowSlot,
   getDataRow,
   listDataRowIdSlugs,
   softDeleteDataRow,
@@ -60,7 +61,9 @@ const KIND_TABLE: Record<Exclude<CollabDocKind, 'site'>, string> = {
  * is cleared.
  */
 const OWNED_CELLS: Record<Exclude<CollabDocKind, 'site'>, readonly string[]> = {
-  page: ['title', 'slug', 'body', 'templateEnabled', 'templateTarget', 'templatePriority'],
+  // `access` and `seo` are owned so that a page set back to public, or whose
+  // head settings were cleared, loses the stored value.
+  page: ['title', 'slug', 'body', 'templateEnabled', 'templateTarget', 'templatePriority', 'access', 'seo'],
   component: ['name', 'slug', 'body', 'params', 'classIds'],
   layout: ['name', 'slug', 'body', 'classes'],
 }
@@ -357,6 +360,12 @@ export function createRelayPersistence(
     // The doc carries only the cells the editor owns; the rest of the row
     // was edited elsewhere and stays exactly as stored.
     const existing = await getDataRow(db, scope, parsed.rowId)
+    // A doc id names its table by kind (`page:` is a row of `pages`). A row
+    // with that id in another table is not this doc's row: seeding skips it,
+    // and so does this write, which would otherwise replace its cells.
+    // The trash counts: writing would bring such a row back with this doc's cells.
+    const slot = await findDataRowSlot(db, scope, parsed.rowId)
+    if (slot && slot.tableId !== table) return 'incomplete'
     await upsertDataRowDraft(
       db,
       scope,

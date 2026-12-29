@@ -57,6 +57,12 @@ const { rows } = await db<SiteRow>`select id, settings_json from site`
 // rows[0].settings_json is `Record<string, unknown>` in both dialects
 ```
 
+**Bind the object, never `JSON.stringify(object)`.** On Postgres a string bound to a `jsonb` column is stored as a JSON *string scalar*. It reads back correctly (the read normalizer parses it), so nothing looks wrong, but SQL that looks inside the value (`jsonField(...)` filters, `->>`) matches nothing. `plugin_records.data_json` was written that way until migration `036_plugin_records_json_repair`, which unwraps the affected rows on Postgres. That migration is written so it cannot fail a boot: one plpgsql block, a set-based UPDATE where the server has `pg_input_is_valid`, a row-by-row pass with a per-row exception block otherwise or when the fast pass raises, and rows it cannot unwrap left as they are. A cancel is the one thing plpgsql cannot catch, so the migration sets `noTimeouts` and the runner switches `statement_timeout` and `lock_timeout` off for its transaction; set that flag on any Postgres migration that rewrites a large table. Because the migration is recorded as applied whatever it skipped, its `leftover` hook counts the rows still stored as strings and the runner logs the count as `[migrations] 036_plugin_records_json_repair: …`. Those rows stay readable where the text holds a JSON object, but `list` filters do not match them until the record is saved again.
+
+**Comparing or ordering by a JSON field.** `jsonField` yields text on Postgres and a typed value on SQLite, so `jsonField(...) = <number>` is an error on one and a match on the other. Use the typed helpers in `server/db/jsonExtract.ts`, the one file allowed to hold the dialect-specific SQL: `jsonFieldTyped(column, field, dialect, 'text' | 'number' | 'boolean')` yields a value of that JSON type and NULL for rows holding another (bind booleans through `jsonBooleanParam`), and `jsonFieldOrder(column, field, dialect, direction)` yields ORDER BY terms that sort missing values, booleans, numbers and text in the same sequence on both. `jsonTextLike` is the LIKE that folds ASCII letters only on both sides and declares its escape character, and `jsonColumnIsObject` tests that a JSON column holds an object. `listPluginRecords` is the reference caller.
+
+`jsonObjectField` projects a nested object field without returning its parent document. Alias the result with a `_json` suffix so both adapters hydrate it. Publish lineup uses this to read a page’s template target.
+
 Gated by `src/__tests__/architecture/db-json-column-naming.test.ts`:
 
 1. Every `jsonb`-typed column in `migrations-pg.ts` has a name ending in `_json`.
@@ -196,6 +202,48 @@ Skipping the coercion is invisible in the default SQLite install and only breaks
 **`server/db/postgres.ts`** normalizes returned rows by converting `Date` instances to ISO strings and parsing string-valued `_json` columns. It also resolves `rowCount` from `result.count` (Bun's per-command row count from PostgreSQL's CommandComplete tag) rather than `result.length`. For non-RETURNING writes (UPDATE / DELETE / INSERT), Postgres streams the affected-row count in its CommandComplete tag rather than returning data rows, so `result.length` is always 0 for those statements. `result.count` captures the CommandComplete count, giving `rowCount` the same semantics as the SQLite adapter's `info.changes`. Falls back to `result.length` if the property is absent.
 
 ---
+
+## Resetting editor documents after offline SQL changes
+
+Direct SQL bypasses repository write notifications. Even after a restart, the
+relay opens a stored collaboration blob before consulting draft rows. Resetting
+removes the selected blobs so the next open seeds from the drafts and creates
+new generations. The command leaves drafts, versions and published output intact.
+
+1. Close editor tabs and gracefully stop **every app instance** before changing
+   rows. Confirm the final flush succeeded and back up the database. A separate
+   command cannot evict a running relay's in-memory copies, which can write stale
+   data back.
+2. Apply and verify the migration. Choose document IDs using the branch and
+   logical row ID. For editor-owned cells and slugs in `data_rows`, use the
+   document for the corresponding table.
+
+   | Changed data | Document ID |
+   | --- | --- |
+   | `site.name` or `site.settings_json`, including style rules and files | `site:<branch>` |
+   | `pages` | `page:<branch>:<logicalId>` |
+   | `components` | `component:<branch>:<logicalId>` |
+   | `layouts` | `layout:<branch>:<logicalId>` |
+
+   Keep the page `slug` column and `cells_json.slug` consistent. Include the
+   site document when row membership changes because it owns the roster.
+3. Set `DATABASE_URL` explicitly to the migrated database and run
+   `bun run collab:reset <docId>...`. With Postgres still running, use the same
+   Compose configuration as the app, for example
+
+   ```sh
+   docker compose -f compose.prod.yml run --rm --no-deps app bun run collab:reset site:main page:main:abc
+   ```
+
+   Prefer explicit IDs. Reset discards any state present only in the selected
+   blobs, including undo tombstones. To clear **every branch**, use
+   `bun run collab:reset --all` with no other arguments. The command prints
+   how many stored documents it removed and names every requested ID that had
+   none, so a mistyped ID is visible. Missing blobs are harmless, so you can
+   repeat the command. A SQLite URL must point at an existing database file;
+   the command never creates one.
+4. On failure, keep the app stopped until the reset succeeds. After success,
+   restart, reopen the editor, verify the imported values and republish as needed.
 
 ## Cookbook
 

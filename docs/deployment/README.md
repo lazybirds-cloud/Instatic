@@ -34,6 +34,8 @@ INSTATIC_MANAGER_TOKEN  optional; enables the Manager API for a supervising mana
 INSTATIC_MANAGER_DIR    optional; Manager API working directory (default: manager/ beside the SQLite file)
 PUBLIC_ORIGIN        comma-separated public origin(s) the CSRF check trusts and the MCP OAuth issuer is built from; auto-detected from RENDER_EXTERNAL_URL / RAILWAY_PUBLIC_DOMAIN on those platforms; without it MCP OAuth discovery answers 503 (loopback development excepted)
 TRUSTED_PROXY_CIDRS  optional; trusts proxy socket peers for forwarded client-IP attribution only (audit logs, rate-limit keys) — NOT used for CSRF
+RUNTIME_CACHE_DIR    optional; where runtime npm packages are installed (default: runtime-cache/ beside the SQLite file, or beside UPLOADS_DIR for Postgres)
+INSTATIC_FORM_UPLOAD_STORAGE_MB  optional; megabytes of form uploads the database may hold in total (default 1024); 0 turns form uploads off
 NPM_REGISTRY_URL     optional; registry for the Dependencies panel, the dependency resolver and runtime installs (default https://registry.npmjs.org); set it for a private registry or corporate mirror
 ```
 
@@ -64,6 +66,19 @@ both wherever the database itself is persistent. A restore makes the server
 exit with code 75 to be restarted; any restart-on-failure policy handles
 that.
 
+### Locked out of the admin
+
+When no owner can sign in and the site cannot email a reset link, set a new
+password for an owner account from the server:
+
+```sh
+docker compose -f compose.prod.yml run --rm --no-deps app bun run user:reset-password owner@example.com
+```
+
+It prints a new random password once. See
+[Recovery without email](../features/auth-and-access.md#recovery-without-email)
+for what it changes and the `--clear-mfa` option.
+
 ## Image Availability
 
 Release bundles plus the published GHCR image are the default portable install path:
@@ -75,7 +90,7 @@ INSTATIC_IMAGE=ghcr.io/corebunch/instatic:latest docker compose -f compose.prod.
 Pin a semver tag for predictable upgrades:
 
 ```sh
-INSTATIC_IMAGE=ghcr.io/corebunch/instatic:0.0.22 docker compose -f compose.prod.yml -f compose.sqlite.yml up -d
+INSTATIC_IMAGE=ghcr.io/corebunch/instatic:1.0.0 docker compose -f compose.prod.yml -f compose.sqlite.yml up -d
 ```
 
 Source builds remain supported for contributors and release-candidate testing:
@@ -111,6 +126,8 @@ SQLite is the default for single-site installs. Postgres is for multiple simulta
 
 SQLite installs also need the SQLite database file on persistent storage. On platforms with only one app volume, put both the SQLite file and uploads under the same mounted root.
 
+Runtime npm packages (Site → Dependencies) are installed into `RUNTIME_CACHE_DIR` and published pages load them from there. The default is `runtime-cache/` beside the SQLite file, or beside `UPLOADS_DIR` for Postgres, so every layout in these docs keeps it on the volume that already exists and no template needs a new value. It must not be inside `UPLOADS_DIR`. It needs no backup: when the directory is missing, the server reinstalls a published site's packages from the registry on the first request for them. Details: [Dependencies](../features/dependencies.md) → "The install cache".
+
 ## Docs Inventory
 
 | File | Role |
@@ -121,6 +138,7 @@ SQLite installs also need the SQLite database file on persistent storage. On pla
 | [docker-image.md](docker-image.md) | Generic Docker image contract and `docker run` examples |
 | [tls-caddy.md](tls-caddy.md) | Caddy TLS overlay for VPS Compose installs |
 | [backup-restore.md](backup-restore.md) | Database and uploads backup/restore |
+| [upgrading.md](upgrading.md) | Moving an install to a newer release, per install type |
 | [release-workflow.md](release-workflow.md) | Maintainer image publishing workflow |
 
 ## Related

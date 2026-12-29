@@ -312,6 +312,7 @@ export const SiteListPostTypesOutputSchema = Type.Object({
 export const SiteListLoopSourcesOutputSchema = Type.Object({
   usage: Type.Object({
     loopElement: Type.String(),
+    direction: Type.Optional(Type.String({ description: 'How data-direction interacts with each source\'s defaultDirection.' })),
     tokenSyntax: Type.String(),
     invalidTokenSyntax: Type.String(),
   }, { description: 'A worked <instatic-loop> example plus the token syntax that is and is not valid.' }),
