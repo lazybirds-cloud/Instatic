@@ -52,14 +52,14 @@ export function tryHandleAi(
   if (serviceRequest) {
     return serviceRequest.then(async authorized => {
       if (authorized instanceof Response) return authorized
-      const response = await dispatchAi(authorized, db, url) ?? jsonResponse({ error: 'Not found' }, { status: 404 })
+      const response = await dispatchAi(authorized, db, url, options) ?? jsonResponse({ error: 'Not found' }, { status: 404 })
       return recordServiceResponse(authorized, db, response)
     })
   }
-  return dispatchAi(req, db, url)
+  return dispatchAi(req, db, url, options)
 }
 
-function dispatchAi(req: Request, db: DbClient, url: URL): Promise<Response> | null {
+function dispatchAi(req: Request, db: DbClient, url: URL, options: AiHandlerOptions): Promise<Response> | null {
   const pathname = url.pathname
   // Test endpoints under credentials/:id/test must match BEFORE the
   // generic credentials/:id route — both live inside the credentials

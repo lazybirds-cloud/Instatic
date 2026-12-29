@@ -44,8 +44,7 @@ import {
 } from '../../../repositories/data'
 import {
   canManageTable,
-  canReadTable,
-  hasContentRowAccess,
+  canSeeTableSchema,
 } from '../../../auth/dataAccess'
 import { toolActor } from './access'
 import type { DataToolsRuntime } from './runtime'
@@ -162,9 +161,7 @@ const listTablesTool: AiTool = {
     // filters it: a custom-only caller never learns the system tables exist,
     // while a caller with content-row access (the loop / template pickers)
     // keeps the full list because choosing a loop source needs it.
-    const readable = hasContentRowAccess(actor)
-      ? tables
-      : tables.filter((table) => canReadTable(actor, table))
+    const readable = tables.filter((table) => canSeeTableSchema(actor, table))
 
     // `page`, `component`, and `layout` are Site-workspace internals with no
     // authorable rows — never part of this catalog, with or without a filter.

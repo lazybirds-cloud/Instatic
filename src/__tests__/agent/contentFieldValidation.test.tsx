@@ -95,7 +95,7 @@ afterEach(() => {
 function mountBridge(refreshed: DataTable[] = [postsTable()]) {
   const row = postRow({ title: 'Hello', slug: 'hello', subtitle: 'Old' })
   let collections = [postsTable()]
-  const refreshCollections = mock(async () => {
+  const refreshTables = mock(async () => {
     collections = refreshed
     return collections
   })
@@ -104,7 +104,8 @@ function mountBridge(refreshed: DataTable[] = [postsTable()]) {
     useContentToolBridge({
       workspace: {
         get collections() { return collections },
-        refreshCollections,
+        get tables() { return collections },
+        refreshTables,
         entries: [row],
         selectedEntry: row,
         selectedCollectionId: 'posts',
@@ -127,7 +128,7 @@ function mountBridge(refreshed: DataTable[] = [postsTable()]) {
   )
   const handle = getContentBridgeHandle()
   if (!handle) throw new Error('content bridge handle not registered')
-  return { handle, refreshCollections, customCells }
+  return { handle, refreshTables, customCells }
 }
 
 describe('content bridge field validation', () => {
@@ -162,7 +163,7 @@ describe('content bridge field validation', () => {
   })
 
   it('writes the collection fields and the post-type built-ins', async () => {
-    const { handle, refreshCollections } = mountBridge()
+    const { handle, refreshTables } = mountBridge()
 
     await handle.setDocumentFields({
       documentId: 'doc-1',
@@ -174,17 +175,17 @@ describe('content bridge field validation', () => {
     expect(rowRequests[0].cells).toEqual({
       title: 'New title', slug: 'hello', subtitle: 'New', seoTitle: 'SEO', featuredMedia: null,
     })
-    expect(refreshCollections).not.toHaveBeenCalled()
+    expect(refreshTables).not.toHaveBeenCalled()
   })
 
   it('accepts a field added after the workspace mounted', async () => {
-    const { handle, refreshCollections } = mountBridge([
+    const { handle, refreshTables } = mountBridge([
       postsTable([{ type: 'text', id: 'excerpt', label: 'Excerpt', required: false }]),
     ])
 
     await handle.setDocumentField({ documentId: 'doc-1', fieldId: 'excerpt', value: 'Short' })
 
-    expect(refreshCollections).toHaveBeenCalledTimes(1)
+    expect(refreshTables).toHaveBeenCalledTimes(1)
     expect(rowRequests).toHaveLength(1)
     expect(rowRequests[0].cells.excerpt).toBe('Short')
   })

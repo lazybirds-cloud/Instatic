@@ -18,7 +18,7 @@
 import { Type, type Static } from '@core/utils/typeboxHelpers'
 import type { CoreCapability } from '@core/capabilities'
 import type { DataRow } from '@core/data/schemas'
-import { slugForTable } from '@core/data/cells'
+import { rowSlugError, settleRowSlug } from '@core/data/cells'
 import { DataCreateRowsOutputSchema, DataUpdateRowOutputSchema } from '@core/ai'
 import { protectedBuiltInCreateCellKey } from '@core/data/systemTableGuard'
 import type { AiTool, ToolContext } from '../../runtime/types'
@@ -100,12 +100,16 @@ function createRowsTool(runtime?: DataToolsRuntime): AiTool {
           }
         }
 
-        const cells = await applyContentEntryCellsFilter(row.cells, {
-          tableSlug: table.slug,
+        // The slug is normalised once and stored as that one value in both
+        // the `slug` column and the `slug` cell (same as the HTTP writers).
+        const { cells, slug } = settleRowSlug(table, await applyContentEntryCellsFilter(row.cells, {
+          scope: ctx.branch,
+          table,
           entryId: 'new',
           actor: { kind: 'user', userId: ctx.userId },
-        })
-        const slug = slugForTable(table, cells)
+        }))
+        const slugError = rowSlugError(table, slug)
+        if (slugError) return { ok: false, error: `Row ${index}: ${slugError}` }
 
         if (slug) {
           if (batchSlugs.has(slug)) {
@@ -171,12 +175,14 @@ function updateRowTool(runtime?: DataToolsRuntime): AiTool {
       const { row: current, table } = loaded
 
       const rawCells = args.merge === false ? args.cells : { ...current.cells, ...args.cells }
-      const cells = await applyContentEntryCellsFilter(rawCells, {
-        tableSlug: table.slug,
+      const { cells, slug } = settleRowSlug(table, await applyContentEntryCellsFilter(rawCells, {
+        scope: ctx.branch,
+        table,
         entryId: current.id,
         actor: { kind: 'user', userId: ctx.userId },
-      })
-      const slug = slugForTable(table, cells)
+      }))
+      const slugError = slug === current.slug ? null : rowSlugError(table, slug)
+      if (slugError) return { ok: false, error: slugError }
 
       if (slug && slug !== current.slug) {
         const clash = await getDataRowBySlug(ctx.db, ctx.branch, table.id, slug)
