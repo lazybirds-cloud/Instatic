@@ -56,6 +56,7 @@ import type {
 } from './agentImageTypes'
 import { ToolCallRow } from './ToolCallRow'
 import { formatRelativeTime } from '@core/utils/relativeTime'
+import { AgentErrorAlert } from './AgentErrorAlert'
 import styles from './AgentPanel.module.css'
 
 const PANEL_WIDTH = 320
@@ -91,7 +92,6 @@ export function AgentPanel({
   const providerPending = useAgentStore((s) => s.isAgentProviderPending)
   const messages = useAgentStore((s) => s.agentMessages)
   const agentError = useAgentStore((s) => s.agentError)
-  const retryLastAgentTurn = useAgentStore((s) => s.retryLastAgentTurn)
   const closeAgent = useAgentStore((s) => s.closeAgent)
   const startNewAgentConversation = useAgentStore((s) => s.startNewAgentConversation)
   const loadScopeDefault = useAgentStore((s) => s.loadScopeDefault)
@@ -314,22 +314,7 @@ export function AgentPanel({
         {/* Generic error banner — only show when it's NOT the dedicated
             no-credential message (which renders via the setup empty state). */}
         {agentError && !noProviderError && (
-          <Alert
-            tone="danger"
-            data-testid="agent-error-alert"
-            action={!isStreaming && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={() => { void retryLastAgentTurn() }}
-                data-testid="agent-retry-button"
-              >
-                Tentar de novo
-              </Button>
-            )}
-          >
-            {agentErrorCopy(agentError)}
-          </Alert>
+          <AgentErrorAlert error={agentError} canRetry={!isStreaming} />
         )}
       </div>
 
@@ -595,25 +580,6 @@ const MarkdownTextBubble = memo(function MarkdownTextBubble({
     />
   )
 })
-
-// ---------------------------------------------------------------------------
-// Error copy (PT-BR): map the transport-class failures the panel sees into
-// actionable copy. Unknown errors pass through untouched.
-// ---------------------------------------------------------------------------
-
-const ERROR_COPY: Array<[RegExp, string]> = [
-  [/socket connection was closed|econnreset|stream error/i, 'A conexão com o servidor caiu no meio do turno. O processo continua no servidor — recarregue para ver o resultado.'],
-  [/gateway timeout|504|upstream request timeout/i, 'Tempo esgotado no gateway (turno longo). Aumente o limite ou tente pedidos menores em sequência.'],
-  [/timed out|timeout/i, 'Tempo esgotado esperando o modelo. Tente de novo.'],
-  [/no ai provider/i, 'Nenhum provedor de IA configurado.'],
-]
-
-function agentErrorCopy(raw: string): string {
-  for (const [pattern, copy] of ERROR_COPY) {
-    if (pattern.test(raw)) return copy
-  }
-  return raw
-}
 
 // ---------------------------------------------------------------------------
 // Empty state

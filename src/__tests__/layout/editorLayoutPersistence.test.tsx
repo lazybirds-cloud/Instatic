@@ -554,7 +554,7 @@ describe('AdminCanvasLayout — permanent panel rail', () => {
       name: /resize ai assistant panel/i,
     })).toBeNull()
 
-    fireEvent.click(within(agentHost).getByRole('button', { name: /undock ai assistant panel/i }))
+    fireEvent.click(within(agentHost).getByRole('button', { name: /undock assistente de ia panel/i }))
 
     expect(sidebar.getAttribute('data-expanded')).toBe('false')
     expect(agentHost.getAttribute('data-mode')).toBe('floating')

@@ -248,7 +248,7 @@ function pasteImage(fileName = 'clipboard.png'): void {
 }
 
 function pasteImages(fileNames: string[]): void {
-  const textarea = screen.getByLabelText('Message to AI assistant')
+  const textarea = screen.getByLabelText('Mensagem para o assistente de IA')
   fireEvent.paste(textarea, {
     clipboardData: {
       files: fileNames.map((fileName) =>
@@ -289,14 +289,14 @@ describe('AgentPanel', () => {
     renderAgentPanel()
 
     await waitFor(() => {
-      expect(screen.getByText('Connect an AI provider')).toBeTruthy()
+      expect(screen.getByText('Conecte um provedor de IA')).toBeTruthy()
     })
 
     const headerButton = screen.getByTestId('agent-settings-header-button')
     expect(headerButton.tagName).toBe('BUTTON')
     expect(headerButton.textContent?.trim()).toBe('')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open AI settings' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir configurações de IA' }))
     await waitFor(() => {
       expect(screen.getByLabelText('current route').textContent).toBe('/admin/ai')
     })
@@ -332,12 +332,12 @@ describe('AgentPanel', () => {
     renderAgentPanel({ agentActiveCredentialId: 'cred_1', agentActiveModelId: 'gpt-4o' })
 
     await waitFor(() => {
-      expect(screen.getByText("Describe what you want to build and I'll do it for you.")).toBeTruthy()
+      expect(screen.getByText('Descreva o que quer construir e eu faço para você.')).toBeTruthy()
     })
 
-    expect(screen.queryByText('Connect an AI provider')).toBeNull()
-    expect(screen.queryByText('Choose a model to get started')).toBeNull()
-    const textarea = screen.getByLabelText('Message to AI assistant') as HTMLTextAreaElement
+    expect(screen.queryByText('Conecte um provedor de IA')).toBeNull()
+    expect(screen.queryByText('Escolha um modelo para começar')).toBeNull()
+    const textarea = screen.getByLabelText('Mensagem para o assistente de IA') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(false)
     // Settings and new-chat shortcuts are always available in the header,
     // independent of credential state.
@@ -352,7 +352,7 @@ describe('AgentPanel', () => {
       agentActiveModelId: 'model-1',
     })
 
-    const textarea = await screen.findByLabelText('Message to AI assistant')
+    const textarea = await screen.findByLabelText('Mensagem para o assistente de IA')
     await waitFor(() => expect(document.activeElement).toBe(textarea))
   })
 
@@ -363,7 +363,7 @@ describe('AgentPanel', () => {
       agentActiveModelId: 'model-1',
     })
 
-    const newChat = screen.getByRole('button', { name: 'New chat' })
+    const newChat = screen.getByRole('button', { name: 'Novo chat' })
     newChat.focus()
     fireEvent.click(newChat)
     expect(document.activeElement).toBe(newChat)
@@ -393,7 +393,7 @@ describe('AgentPanel', () => {
     })
 
     const meter = await screen.findByRole('button', { name: /AI context remaining/ })
-    const attach = screen.getByRole('button', { name: 'Attach images' })
+    const attach = screen.getByRole('button', { name: 'Anexar imagens' })
     expect(meter.querySelectorAll('[data-context-segment]')).toHaveLength(5)
     expect(meter.querySelectorAll('[data-filled="true"]')).toHaveLength(2)
     expect(meter.getAttribute('data-tone')).toBe('warning')
@@ -467,16 +467,16 @@ describe('AgentPanel', () => {
     renderAgentPanel()
 
     await waitFor(() => {
-      expect(screen.getByText('Choose a model to get started')).toBeTruthy()
+      expect(screen.getByText('Escolha um modelo para começar')).toBeTruthy()
     })
 
-    expect(screen.queryByText('Connect an AI provider')).toBeNull()
+    expect(screen.queryByText('Conecte um provedor de IA')).toBeNull()
     // The composer is locked until a model is chosen, so the user can't fall
     // into the old send-time "no provider" surprise.
-    const textarea = screen.getByLabelText('Message to AI assistant') as HTMLTextAreaElement
+    const textarea = screen.getByLabelText('Mensagem para o assistente de IA') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(true)
     // The empty state links to AI settings to set a default.
-    expect(screen.getByRole('button', { name: 'Set a default in AI settings' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Definir um padrão nas configurações de IA' })).toBeTruthy()
   })
 
   it('preloads the scope default on open', async () => {
@@ -527,13 +527,13 @@ describe('AgentPanel', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByText("Describe what you want to build and I'll do it for you.")).toBeTruthy()
+      expect(screen.getByText('Descreva o que quer construir e eu faço para você.')).toBeTruthy()
     })
 
     // The setup empty state must not appear, and the composer textarea must be
     // enabled (not disabled by the stale error).
-    expect(screen.queryByText('Connect an AI provider')).toBeNull()
-    const textarea = screen.getByLabelText('Message to AI assistant') as HTMLTextAreaElement
+    expect(screen.queryByText('Conecte um provedor de IA')).toBeNull()
+    const textarea = screen.getByLabelText('Mensagem para o assistente de IA') as HTMLTextAreaElement
     expect(textarea.disabled).toBe(false)
   })
 
@@ -549,7 +549,7 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    const textarea = await screen.findByLabelText('Message to AI assistant')
+    const textarea = await screen.findByLabelText('Mensagem para o assistente de IA')
     pasteImage()
     fireEvent.keyDown(textarea, { key: 'Enter' })
 
@@ -562,7 +562,7 @@ describe('AgentPanel', () => {
     })
     await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy())
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Enviar' }).getAttribute('aria-disabled')).toBeNull()
     })
 
     fireEvent.keyDown(textarea, { key: 'Enter' })
@@ -588,14 +588,14 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    const textarea = await screen.findByLabelText('Message to AI assistant') as HTMLTextAreaElement
+    const textarea = await screen.findByLabelText('Mensagem para o assistente de IA') as HTMLTextAreaElement
     pasteImage('reference.png')
     await waitFor(() => expect(screen.getByText('Ready')).toBeTruthy())
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBeNull()
+      expect(screen.getByRole('button', { name: 'Enviar' }).getAttribute('aria-disabled')).toBeNull()
     })
     fireEvent.change(textarea, { target: { value: 'Use this reference' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }))
 
     await waitFor(() => expect(sendAgentMessage).toHaveBeenCalledTimes(1))
     expect(sendAgentMessage.mock.calls[0]?.[0]).toEqual([
@@ -623,7 +623,7 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    const textarea = await screen.findByLabelText('Message to AI assistant')
+    const textarea = await screen.findByLabelText('Mensagem para o assistente de IA')
     pasteImages(['first.png', 'second.png'])
     expect(screen.getByLabelText('Attached image: first.png')).toBeTruthy()
     expect(screen.getByLabelText('Attached image: second.png')).toBeTruthy()
@@ -663,7 +663,7 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    const textarea = await screen.findByLabelText('Message to AI assistant')
+    const textarea = await screen.findByLabelText('Mensagem para o assistente de IA')
     pasteImages(['first.png', 'second.png'])
     await waitFor(() => expect(screen.getAllByText('Ready')).toHaveLength(2))
     fireEvent.keyDown(textarea, { key: 'Enter' })
@@ -685,8 +685,8 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    await screen.findByLabelText('Message to AI assistant')
-    const picker = screen.getByRole('button', { name: 'Attach images' })
+    await screen.findByLabelText('Mensagem para o assistente de IA')
+    const picker = screen.getByRole('button', { name: 'Anexar imagens' })
     expect(picker).toBeTruthy()
     const input = container.querySelector<HTMLInputElement>(
       'input[type="file"][accept="image/png,image/jpeg,image/webp"]',
@@ -712,7 +712,7 @@ describe('AgentPanel', () => {
     fireEvent.keyDown(menu, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'Image actions' })).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(pendingPreview))
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }))
     await waitFor(() => expect(sendAgentMessage).toHaveBeenCalledTimes(1))
     expect(sendAgentMessage.mock.calls[0]?.[0]).toEqual([
       { kind: 'image', mimeType: 'image/jpeg', data: 'AQID' },
@@ -730,13 +730,13 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    await screen.findByLabelText('Message to AI assistant')
+    await screen.findByLabelText('Mensagem para o assistente de IA')
     pasteImage()
 
     expect((await screen.findByRole('alert')).textContent).toContain(
-      'Choose a vision-capable model or remove the image.',
+      'Escolha um modelo com capacidade de visão ou remova a imagem.',
     )
-    expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Enviar' }).getAttribute('aria-disabled')).toBe('true')
     expect(screen.getByLabelText('Attached image: clipboard.png')).toBeTruthy()
     expect(sendAgentMessage).not.toHaveBeenCalled()
   })
@@ -750,10 +750,10 @@ describe('AgentPanel', () => {
       sendAgentMessage,
     })
 
-    const textarea = await screen.findByLabelText('Message to AI assistant')
+    const textarea = await screen.findByLabelText('Mensagem para o assistente de IA')
     fireEvent.change(textarea, { target: { value: 'Inspect this page' } })
-    await screen.findByText('Choose an agent-capable model that supports tool calling.')
-    expect(screen.getByRole('button', { name: 'Send' }).getAttribute('aria-disabled')).toBe('true')
+    await screen.findByText('Escolha um modelo compatível com o agente (tool calling).')
+    expect(screen.getByRole('button', { name: 'Enviar' }).getAttribute('aria-disabled')).toBe('true')
     fireEvent.keyDown(textarea, { key: 'Enter' })
     expect(sendAgentMessage).not.toHaveBeenCalled()
   })
@@ -768,7 +768,7 @@ describe('AgentPanel', () => {
       agentActiveModelId: 'model-1',
     })
 
-    await screen.findByLabelText('Message to AI assistant')
+    await screen.findByLabelText('Mensagem para o assistente de IA')
     pasteImage('stale.png')
     expect(screen.getByLabelText('Attached image: stale.png')).toBeTruthy()
 
